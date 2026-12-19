@@ -12,7 +12,7 @@ run () {  # name, command...
   local rc=$?
   echo "$n exit=$rc sec=$(( $(date +%s) - t0 ))" | tee -a $L/status.txt
 }
-S="--subset 1000 --epochs 1 --tag smoke --overwrite"
+S="--smoke_n 1000 --epochs 1 --tag smoke --overwrite"
 run E1_smoke $PY -m src.train --config configs/E1.yaml $S
 run E2_smoke $PY -m src.train --config configs/E2.yaml $S
 run E3_smoke $PY -m src.train --config configs/E3.yaml $S
@@ -24,8 +24,8 @@ run E4_crossfit_smoke $PY -m src.teacher --config configs/E4.yaml --split offici
 run E2_speaker_smoke $PY -m src.train --config configs/E2.yaml --split speaker $S
 run evaluate_cli $PY -m src.evaluate --run_dir runs/E2_lrw_video_official_s1_smoke --split test --ckpt best.pt
 # resume: 2 epochs total; first 1 epoch, then --resume to epoch 2
-run resume_part1 $PY -m src.train --config configs/E2.yaml --subset 300 --epochs 1 --tag smoke_resume --overwrite
-run resume_part2 $PY -m src.train --config configs/E2.yaml --subset 300 --epochs 2 --tag smoke_resume --resume
+run resume_part1 $PY -m src.train --config configs/E2.yaml --smoke_n 300 --epochs 1 --tag smoke_resume --overwrite
+run resume_part2 $PY -m src.train --config configs/E2.yaml --smoke_n 300 --epochs 2 --tag smoke_resume --resume
 run cv_2fold_smoke $PY -m src.cv --config configs/E2.yaml --folds 2 --epochs 1 --subset 600
 run cv_2fold_speaker_smoke $PY -m src.cv --config configs/E2.yaml --folds 2 --epochs 1 --subset 600 --group_by speaker
 run sweep_smoke $PY -m src.sweep --epochs 1 --subset 300 --only default optimizer=sgd

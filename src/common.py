@@ -114,5 +114,9 @@ def save_json(obj, path):
 
 
 def load_labels(paths=None):
+    """Class order = the dataset's sorted_labels.txt; a copy lives in the cache so Colab needs no raw data."""
     paths = paths or load_paths()
-    return (paths["raw_root"] / "sorted_labels.txt").read_text(encoding="utf-8").split()
+    for p in (paths["cache_root"] / "sorted_labels.txt", paths["raw_root"] / "sorted_labels.txt"):
+        if p.exists():
+            return p.read_text(encoding="utf-8").split()
+    raise FileNotFoundError("sorted_labels.txt not found in cache_root or raw_root")

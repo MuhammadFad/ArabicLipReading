@@ -82,3 +82,42 @@ These were made in the setup sessions and change what the models are trained and
 **C6. Sweep: the SGD run uses lr 1e-2 (others keep lr 3e-4).**
 - Why: AdamW's step size is not meaningful for SGD; SGD+momentum at 3e-4 would just look "broken". Deviation from a pure
   one-factor-at-a-time design, documented in `configs/sweep.yaml`.
+
+### 2026-12-19 - Pilot study setup (20 % train subset, official split, val only)
+
+**C7. New `--subset FRAC` / `--subset_seed` (train rows only, stratified per word); old count-based `--subset N` renamed `--smoke_n`.**
+- Why: the pilot needs a cheap but representative train set. Equal clips per word (k = round(0.2 x 14,949 / 100) = 30) so no word
+  is under-represented; val (1,873) and test stay whole/untouched. Seeded (subset_seed 0) so every pilot run sees the same 3,000 clips.
+  Ids saved to `runs/pilot/<id>/subset_ids.csv`.
+
+**C8. Pilot budget: Pilot A 10 epochs, Pilot B 8 epochs (instead of 30); warm-up stays 1 epoch, cosine compressed to the shorter budget.**
+- Why: user-specified cheap screening. Consequence: absolute accuracies are NOT comparable with full runs, only the ranking is.
+
+**C9. Pilot runs evaluate on val only (`--eval_sets val`); test is never scored during the pilot.**
+- Why: selection on val only (user rule); keeps the test set clean for the final comparison with Daou et al.
+
+**C10. Divergence guard: a run stops with "DIVERGED" if the epoch's train loss is not finite.**
+- Why: user stop condition ("stop and ask if a run diverges").
+
+### 2026-12-19 - Pilot moved to Colab
+
+**C11. Pilot runs move from the laptop to Colab (T4 16 GB); `num_workers` 4 -> 2 on Colab.**
+- Why: the laptop crashed twice under sustained GPU load (second time during Pilot A, E1 epoch 3/10) and the user wants it free.
+  The partial laptop run is kept apart in `runs/pilot_laptop_aborted_crash/` and is NOT used. All pilot runs are on the same hardware.
+- Colab gives 2 vCPUs, so 2 loader workers (training is GPU-bound; data time was ~0 with >= 4 workers on the laptop).
+- Consequence: Colab seconds/epoch are not comparable with the laptop Phase-0 benchmark; batch 32, AMP, RAM cache unchanged.
+
+**C12. Finished pilot runs keep `best.pt` only (`delete_last_when_done=true`).**
+- Why: runs live on Google Drive (survive disconnects); `last.pt` (~400 MB incl. optimizer state) is still written every epoch for
+  resuming and is deleted only once the run has finished.
+
+**C13. Pilot B design (one change at a time, 8 epochs, same subset/seed), base = better of E2/E3 on val in Pilot A.**
+- An extra **8-epoch base run** is added: the Pilot A runs had 10 epochs (a different cosine schedule), so B variants are compared
+  against an 8-epoch reference, not against Pilot A.
+- Variants: lr x0.5 (1.5e-4) and x2 (6e-4); dropout +0.1 (0.2 -> 0.3); weight decay x2 (0.01 -> 0.02); boundary on/off.
+- Boundary OFF (if base = E3): same lrw_boundary model, boundary channel fed **zeros** (`zero_boundary`) - the checkpoint needs the
+  513-channel input, so the channel cannot be removed; zeros remove the information only.
+- Boundary ON (if base = E2): lrw_video weights + a **zero-initialised** boundary input column in the DC-TCN's input 1x1 conv (the only
+  tensor that differs, 512 -> 513 inputs). Verified: at initialisation it computes exactly E2's output (max |diff| = 0.0).
+
+**C14. Class list read from the cache (`sorted_labels.txt` copied there).** No effect on training; lets Colab run without the raw dataset.

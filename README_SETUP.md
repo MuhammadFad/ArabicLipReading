@@ -92,3 +92,11 @@ python -X utf8 scripts/speaker_cluster.py split                    # -> splits/s
 | speaker-independent split | train 15,851 / val 1,897 / test 2,214 clips (32 / 3 / 1 clusters), `splits/split_speaker_independent.csv` |
 
 Resilience note: a killed run left 10 truncated `.npz` and 7 truncated `.wav` files; they were detected by re-reading every file, deleted and regenerated.
+
+## 10. Running on Colab (pilot study)
+The laptop crashed under sustained GPU load, so training runs go to Colab (`colab/pilot_colab.ipynb`).
+1. Push the repo (the notebook clones it; private repo -> Colab secret `GITHUB_TOKEN`).
+2. Upload to Google Drive `MyDrive/LRWAR_colab/`: `cache/` (from `C:\lrwar\cache`: frames.npy, boundary.npy, index.csv,
+   cache_info.json, sorted_labels.txt; audio.npy only for E4) and `checkpoints/` (3 .pth files).
+3. Open the notebook in Colab, T4 runtime, run the cells top to bottom. Paths come from `configs/paths.colab.yaml`;
+   runs/ and reports/ are written to Drive. Every cell is safe to re-run (finished runs skipped, interrupted ones resumed).

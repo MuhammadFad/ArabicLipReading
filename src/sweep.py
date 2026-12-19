@@ -55,7 +55,7 @@ def main():
         done = out / f"{safe}.json"
         if done.exists():
             rows.append(json.load(open(done))); print(f"{label}: done"); continue
-        s = train_run(cfg, resume=a.resume, eval_sets={}, subset=a.subset, paths=paths)
+        s = train_run(cfg, resume=a.resume, eval_sets={}, smoke_n=a.subset, paths=paths)
         log = list(csv.DictReader(open(paths["runs_root"] / s["run_id"] / "train_log.csv")))
         row = dict(label=label, factor=factor or "-", run_id=s["run_id"], lr=cfg["lr"], batch_size=cfg["batch_size"],
                    dropout=cfg["dropout"], optimizer=cfg["optimizer"], label_smoothing=cfg["label_smoothing"],

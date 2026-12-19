@@ -2,7 +2,8 @@
 
     python -X utf8 -m src.train --config configs/E2.yaml --split official          # full run
     python -X utf8 -m src.train --config configs/E2.yaml --split official --resume # continue from last.pt
-    python -X utf8 -m src.train --config configs/E2.yaml --subset 1000 --epochs 1 --tag smoke
+    python -X utf8 -m src.train --config configs/E2.yaml --smoke_n 1000 --epochs 1 --tag smoke
+    python -X utf8 -m src.train --config configs/E2.yaml --subset 0.2 --epochs 10 --runs_subdir pilot --eval_sets val
     python -X utf8 -m src.train --config configs/E2.yaml --benchmark               # Phase-0 speed benchmark
 
 Every run writes runs/<run_id>/: config.json (resolved config, seed, env versions, data counts), train_log.csv,
@@ -26,7 +27,7 @@ import numpy as np
 import torch
 
 from src.common import env_info, load_config, load_labels, load_paths, parse_set, save_json, set_seed
-from src.data.dataset import LRWARDataset, make_loader, mixup_batch, split_indices
+from src.data.dataset import LRWARDataset, load_index, make_loader, mixup_batch, split_indices, stratified_subset
 from src.evaluate import compute_metrics, predict, write_outputs
 from src.losses import ce, distill
 
@@ -40,6 +41,7 @@ def build_model(cfg, paths, load_init=True):
         m = visual_model(init, cfg["use_boundary"], cfg.get("num_classes", 100), cfg["dropout"], paths)
         if cfg.get("channels_last", True):
             m.net.trunk.to(memory_format=torch.channels_last)
+        m.zero_boundary = bool(cfg.get("zero_boundary", False))
     else:
         m = audio_model(init, cfg["use_boundary"], cfg.get("num_classes", 100), cfg["dropout"], paths)
     return m
@@ -157,10 +159,10 @@ def eval_logits(model, loader, cfg):
 
 # ----------------------------------------------------------------------------- full run
 def train_run(cfg, tag=None, resume=False, overwrite=False, train_idx=None, val_idx=None, eval_sets=None,
-              subset=None, paths=None, dummy_teacher=False, log=print):
+              smoke_n=None, paths=None, dummy_teacher=False, log=print):
     paths = paths or load_paths()
     rid = run_id_for(cfg, tag)
-    run_dir = paths["runs_root"] / rid
+    run_dir = paths["runs_root"] / cfg.get("runs_subdir", "") / rid
     if (run_dir / "last.pt").exists() and not (resume or overwrite):
         raise SystemExit(f"{run_dir} already has last.pt: pass --resume to continue or --overwrite to restart")
     run_dir.mkdir(parents=True, exist_ok=True)
@@ -171,8 +173,22 @@ def train_run(cfg, tag=None, resume=False, overwrite=False, train_idx=None, val_
     tr = sp["train"] if train_idx is None else np.asarray(train_idx)
     va = sp["val"] if val_idx is None else np.asarray(val_idx)
     if eval_sets is None:
-        eval_sets = {"val": va, "test": sp["test"]}
-    if subset:
+        eval_sets = {k: {"val": va, "test": sp["test"]}[k] for k in cfg.get("eval_sets", ["val", "test"])}
+    frac, sseed = float(cfg.get("subset_frac", 1.0)), int(cfg.get("subset_seed", 0))
+    if frac < 1.0:  # stratified TRAIN-only subset; val/test untouched
+        tr = stratified_subset(tr, labels, frac, sseed)
+        rows = load_index(paths)
+        cnt = np.bincount(labels[tr], minlength=cfg.get("num_classes", 100))
+        with open(run_dir / "subset_ids.csv", "w", newline="", encoding="utf-8-sig") as f:
+            w = csv.writer(f); w.writerow(["cache_row", "clip", "word", "label"])
+            for i in tr:
+                w.writerow([int(i), rows[i]["clip"], rows[i]["word"], rows[i]["label"]])
+        log(f"train subset frac={frac} seed={sseed}: {len(tr)} clips, per-word {cnt.min()}-{cnt.max()} "
+            f"(words with 0: {(cnt == 0).sum()})")
+        if cnt.min() < 10:
+            raise SystemExit(f"STOP: subset has only {cnt.min()} clips for some word (< 10)")
+    if smoke_n:
+        subset = smoke_n
         rs = np.random.RandomState(cfg["seed"])
         tr = rs.choice(tr, min(subset, len(tr)), replace=False)
         va = rs.choice(va, min(max(subset // 4, 50), len(va)), replace=False)
@@ -211,7 +227,7 @@ def train_run(cfg, tag=None, resume=False, overwrite=False, train_idx=None, val_
     meta_path = run_dir / "config.json"
     meta = dict(run_id=rid, config=cfg, seed=cfg["seed"], env=env_info(), command=sys.argv, paths_file=str(paths["_file"]),
                 data=dict(sinfo, n_train=int(len(tr)), n_val=int(len(va)), eval_sets={k: int(len(v)) for k, v in eval_sets.items()},
-                          subset=subset, cache_info=str(paths["cache_root"] / "cache_info.json")),
+                          smoke_n=smoke_n, subset_frac=frac, subset_seed=sseed, cache_info=str(paths["cache_root"] / "cache_info.json")),
                 model=dict(loaded_from=getattr(model, "loaded_from", None),
                            params=int(sum(p.numel() for p in model.parameters()))),
                 steps_per_epoch=steps_per_epoch, created=time.strftime("%Y-%m-%d %H:%M:%S"), resumed=[])
@@ -243,6 +259,8 @@ def train_run(cfg, tag=None, resume=False, overwrite=False, train_idx=None, val_
         lr = opt.param_groups[0]["lr"]
         st = train_epoch(model, dl_tr, opt, sched, scaler, cfg, teacher, teacher_mask, gen)
         t1 = time.perf_counter()
+        if not math.isfinite(st["loss"]):
+            raise SystemExit(f"DIVERGED: {rid} epoch {ep + 1} train loss {st['loss']} (stopping)")
         ve = cfg.get("val_every", 1)
         if (ep + 1) % ve == 0 or ep + 1 == cfg["epochs"]:
             lv, yv, _, vloss = eval_logits(model, dl_va, cfg)
@@ -298,6 +316,8 @@ def train_run(cfg, tag=None, resume=False, overwrite=False, train_idx=None, val_
     if cfg.get("delete_checkpoints_when_done"):
         for f in ("last.pt", "best.pt"):
             (run_dir / f).unlink(missing_ok=True)
+    elif cfg.get("delete_last_when_done"):  # finished runs keep best.pt only (saves ~400 MB/run on Drive)
+        (run_dir / "last.pt").unlink(missing_ok=True)
     return summary
 
 
@@ -433,7 +453,11 @@ def main():
     ap.add_argument("--resume", action="store_true")
     ap.add_argument("--overwrite", action="store_true")
     ap.add_argument("--epochs", type=int)
-    ap.add_argument("--subset", type=int, help="use only N training clips (smoke tests)")
+    ap.add_argument("--smoke_n", type=int, help="smoke test: N random train clips and a small val/test")
+    ap.add_argument("--subset", type=float, default=1.0, help="stratified fraction of the TRAIN rows (val/test whole)")
+    ap.add_argument("--subset_seed", type=int, default=0)
+    ap.add_argument("--runs_subdir", help="write the run under runs/<subdir>/ (e.g. pilot)")
+    ap.add_argument("--eval_sets", nargs="*", choices=["val", "test"], help="final evaluation sets (default val test)")
     ap.add_argument("--tag")
     ap.add_argument("--set", nargs="*", default=[], help="config overrides, e.g. lr=1e-3 aug.flip=0")
     ap.add_argument("--dummy_teacher", action="store_true", help="random teacher logits (smoke test of E5 code path)")
@@ -447,6 +471,12 @@ def main():
         over["split"] = a.split
     if a.epochs:
         over["epochs"] = a.epochs
+    if a.subset < 1.0:
+        over.update(subset_frac=a.subset, subset_seed=a.subset_seed)
+    if a.runs_subdir:
+        over["runs_subdir"] = a.runs_subdir
+    if a.eval_sets is not None:
+        over["eval_sets"] = a.eval_sets
     cfg = load_config(a.config, over)
     paths = load_paths()
     if a.benchmark:
@@ -454,7 +484,7 @@ def main():
                                    out_dir=paths["runs_root"] / "benchmark" / cfg["name"])
         print(info)
         return
-    train_run(cfg, tag=a.tag, resume=a.resume, overwrite=a.overwrite, subset=a.subset, paths=paths,
+    train_run(cfg, tag=a.tag, resume=a.resume, overwrite=a.overwrite, smoke_n=a.smoke_n, paths=paths,
               dummy_teacher=a.dummy_teacher)
 
 

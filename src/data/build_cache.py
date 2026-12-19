@@ -106,6 +106,7 @@ def main():
                 kept_by_split={s: sum(r["official_split"] == s for r in rows) for s in ["train", "val", "test"]},
                 labels=len(labels), seconds=round(time.time() - t0, 1))
     save_json(info, out / "cache_info.json")
+    (out / "sorted_labels.txt").write_text("\n".join(labels), encoding="utf-8")  # cache is self-contained (Colab)
     print(info)
 
 

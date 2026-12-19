@@ -25,7 +25,7 @@ def load_runs(runs_root, include_smoke=False):
         if not (d / "config.json").exists() or not (d / "train_log.csv").exists():
             continue
         meta = json.load(open(d / "config.json", encoding="utf-8"))
-        smoke = bool(meta["data"].get("subset")) or any(t in d.name for t in ["smoke", "debug"])
+        smoke = bool(meta["data"].get("smoke_n") or meta["data"].get("subset")) or any(t in d.name for t in ["smoke", "debug"])
         if smoke and not include_smoke:
             continue
         log = list(csv.DictReader(open(d / "train_log.csv")))

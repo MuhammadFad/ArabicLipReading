@@ -63,6 +63,23 @@ def split_indices(paths, split="official", modality="video", log=None):
     return out, labels, speaker, info
 
 
+def stratified_subset(idx, labels, frac, seed=0):
+    """Per-word stratified subsample of the cache rows `idx` (training rows only - the caller passes them).
+    Every word gets the same number k = max(1, round(frac * len(idx) / n_words)) of clips (all of a word's clips
+    if it has fewer than k). Deterministic for a given seed; returns a sorted array of cache row ids."""
+    idx = np.asarray(idx, np.int64)
+    if frac >= 1.0:
+        return np.sort(idx)
+    words = np.unique(labels[idx])
+    k = max(1, int(round(frac * len(idx) / len(words))))
+    rs = np.random.RandomState(seed)
+    out = []
+    for w in words:  # sorted word order -> deterministic
+        cand = np.sort(idx[labels[idx] == w])
+        out.append(rs.choice(cand, min(k, len(cand)), replace=False))
+    return np.sort(np.concatenate(out))
+
+
 # ----------------------------------------------------------------------------- shared RAM cache
 class SharedArray:
     """numpy array in a named shared-memory block; picklable by name (workers attach, no copy)."""

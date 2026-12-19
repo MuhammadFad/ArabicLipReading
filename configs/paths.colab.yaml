@@ -1,0 +1,13 @@
+# Colab paths (set LRWAR_PATHS=configs/paths.colab.yaml). Upload to Google Drive -> MyDrive/LRWAR_colab/:
+#   cache/        frames.npy, boundary.npy, index.csv, cache_info.json, sorted_labels.txt (+ audio.npy for E4)
+#   checkpoints/  the three lrw_resnet18_dctcn_*.pth files
+# The notebook copies cache/ to the local Colab disk (fast memmap reads); runs/ and reports/ live on Drive so
+# results and last.pt survive a disconnect.
+raw_root: /content/cache                     # only sorted_labels.txt is read (copied into the cache)
+processed_root: /content/processed           # not used for training
+cache_root: /content/cache
+splits_root: splits
+checkpoints_root: /content/drive/MyDrive/LRWAR_colab/checkpoints
+runs_root: /content/drive/MyDrive/LRWAR_colab/runs
+reports_root: /content/drive/MyDrive/LRWAR_colab/reports
+third_party_tcn: third_party/Lipreading_using_Temporal_Convolutional_Networks

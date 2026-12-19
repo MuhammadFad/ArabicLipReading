@@ -31,13 +31,22 @@ def build_lipreading(modality, use_boundary, num_classes=500, dropout=0.2):
 
 
 def load_released(model, init, modality, use_boundary, paths=None):
+    """Strict load. One allowed extension: a no-boundary checkpoint into a boundary model - the only tensor that
+    differs is the DC-TCN input 1x1 conv (512 -> 513 input channels); its extra (boundary) column is zero-initialised,
+    so the model starts out computing exactly what the checkpoint computed and learns to use the boundary."""
     fn, ck_mod, ck_boundary = CKPT[init]
-    if ck_mod != modality or ck_boundary != use_boundary:
-        raise ValueError(f"init={init} is a {ck_mod} model with use_boundary={ck_boundary}; "
-                         f"requested modality={modality}, use_boundary={use_boundary}")
+    if ck_mod != modality or (ck_boundary and not use_boundary):
+        raise ValueError(f"init={init} is a {ck_mod} model with use_boundary={ck_boundary}; requested modality="
+                         f"{modality}, use_boundary={use_boundary} (to ablate boundaries of a boundary model use zero_boundary)")
     path = (paths or load_paths())["checkpoints_root"] / fn
     sd = torch.load(path, map_location="cpu", weights_only=False)["model_state_dict"]
-    model.load_state_dict(sd, strict=True)  # raises on any key/shape mismatch
+    if use_boundary and not ck_boundary:
+        own = model.state_dict()
+        for k, v in sd.items():
+            if own[k].shape != v.shape:
+                assert own[k].shape[1] == v.shape[1] + 1 and own[k].shape[0] == v.shape[0] and own[k].shape[2:] == v.shape[2:], k
+                w = torch.zeros_like(own[k]); w[:, :v.shape[1]] = v; sd[k] = w
+    model.load_state_dict(sd, strict=True)  # raises on any other key/shape mismatch
     return str(path)
 
 
@@ -48,6 +57,7 @@ class LipReader(nn.Module):
                  paths=None):
         super().__init__()
         self.modality, self.use_boundary, self.init = modality, use_boundary, init
+        self.zero_boundary = False  # ablation: keep the boundary input channel but feed zeros (set by build_model)
         self.net = build_lipreading(modality, use_boundary, 500, dropout)
         self.loaded_from = None
         if init != "random":
@@ -59,6 +69,8 @@ class LipReader(nn.Module):
         B = x.size(0)
         lengths = [x.size(1)] * B
         b = boundary.unsqueeze(-1).to(x.dtype) if (self.use_boundary and boundary is not None) else None
+        if b is not None and self.zero_boundary:
+            b = torch.zeros_like(b)
         if self.use_boundary and b is None:
             raise ValueError("model uses boundaries but none were given")
         return self.net(x.unsqueeze(1), lengths=lengths, boundaries=b)
