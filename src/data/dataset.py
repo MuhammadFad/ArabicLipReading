@@ -111,7 +111,8 @@ class SharedArray:
 # ----------------------------------------------------------------------------- dataset
 class LRWARDataset(Dataset):
     def __init__(self, paths, indices, labels, modality="video", train=False, use_boundary=False,
-                 cache_ram=False, aug=None):
+                 cache_ram=False, aug=None, eval_crop="center"):
+        self.eval_crop = eval_crop  # eval only: "center" (88x88, default) | "full" (96x96, for TTA crops on the GPU)
         self.cache_root = str(paths["cache_root"])
         self.indices = np.asarray(indices, np.int64)
         self.labels = labels[self.indices]
@@ -157,7 +158,7 @@ class LRWARDataset(Dataset):
             x = x[:, dy:dy + CROP, dx:dx + CROP]
             if np.random.rand() < self.aug["flip"]:
                 x = x[:, :, ::-1]
-        else:
+        elif self.eval_crop == "center":
             o = (96 - CROP) // 2
             x = x[:, o:o + CROP, o:o + CROP]
         x = (x - MEAN) / STD

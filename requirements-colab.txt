@@ -1,0 +1,3 @@
+# On top of the Colab image (torch, numpy, scikit-learn, matplotlib, opencv already installed)
+pyyaml
+tensorboard

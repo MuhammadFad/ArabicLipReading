@@ -1,6 +1,11 @@
 """Evaluate a checkpoint on a split.
 
     python -X utf8 -m src.evaluate --run_dir runs/E2_official_s1 --split test [--ckpt best.pt]
+    python -X utf8 -m src.evaluate --run_dir runs/pilot/<run> --split val --tta flip_crops5
+
+--tta (video only): none = the 88x88 centre crop (same as training-time validation); flip = centre + its
+horizontal flip; crops5 = 4 corner + centre 88x88 crops of the 96x96 frames; flip_crops5 = those 5 + their flips.
+Softmax probabilities are averaged over the views; the stored "logits" are log(mean prob).
 
 Writes <run_dir>/eval_<split>_<ckpt>/: metrics.json (top-1, top-5, macro P/R/F1, sklearn classification
 report), confusion_matrix.csv/.png, per_word_accuracy.csv, confused_pairs.csv (20 most confused pairs),
@@ -27,6 +32,37 @@ def predict(model, loader, device="cuda", amp=True):
         with torch.autocast("cuda", dtype=torch.float16, enabled=amp):
             z = model(x, b if model.use_boundary else None)
         L.append(z.float().cpu()); Y.append(y); I.append(idx)
+    return torch.cat(L).numpy(), torch.cat(Y).numpy(), torch.cat(I).numpy()
+
+
+CROP, FULL = 88, 96
+TTA_MODES = ("none", "flip", "crops5", "flip_crops5")
+
+
+def tta_views(x, mode):
+    """x: (B, T, 96, 96) normalised frames -> list of (B, T, 88, 88) views."""
+    o, m = (FULL - CROP) // 2, FULL - CROP
+    offs = [(o, o)] if mode in ("none", "flip") else [(o, o), (0, 0), (0, m), (m, 0), (m, m)]
+    views = [x[..., dy:dy + CROP, dx:dx + CROP] for dy, dx in offs]
+    if mode in ("flip", "flip_crops5"):
+        views += [v.flip(-1) for v in views]
+    return views
+
+
+@torch.no_grad()
+def predict_tta(model, loader, mode="none", device="cuda", amp=True):
+    """Like predict(), but the loader must give 96x96 frames (LRWARDataset(eval_crop="full"))."""
+    model.eval()
+    L, Y, I = [], [], []
+    for x, y, idx, b in loader:
+        x = x.to(device, non_blocking=True); b = b.to(device, non_blocking=True)
+        p = 0
+        views = tta_views(x, mode)
+        for v in views:
+            with torch.autocast("cuda", dtype=torch.float16, enabled=amp):
+                z = model(v.contiguous(), b if model.use_boundary else None)
+            p = p + torch.softmax(z.float(), -1)
+        L.append(torch.log(p / len(views)).cpu()); Y.append(y); I.append(idx)
     return torch.cat(L).numpy(), torch.cat(Y).numpy(), torch.cat(I).numpy()
 
 
@@ -93,7 +129,8 @@ def write_outputs(out_dir, metrics, extra, class_names, logits=None, labels=None
 
 
 def evaluate_run(run_dir, split="test", ckpt="best.pt", batch_size=64, num_workers=4, paths=None, indices=None,
-                 tag=None):
+                 tag=None, tta=None):
+    """tta=None: plain centre crop, output eval_<split>_<ckpt>/; tta="none"/"flip"/...: output ..._tta-<mode>/."""
     from src.data.dataset import LRWARDataset, make_loader, split_indices
     from src.train import build_model
     run_dir = Path(run_dir)
@@ -102,15 +139,23 @@ def evaluate_run(run_dir, split="test", ckpt="best.pt", batch_size=64, num_worke
     names = load_labels(paths)
     sp, labels, _, _ = split_indices(paths, cfg["split"], cfg["modality"])
     idx = sp[split] if indices is None else indices
-    ds = LRWARDataset(paths, idx, labels, cfg["modality"], train=False, use_boundary=cfg["use_boundary"])
+    use_tta = tta not in (None, "none")
+    if use_tta and cfg["modality"] != "video":
+        raise SystemExit("--tta is for video models only")
+    ds = LRWARDataset(paths, idx, labels, cfg["modality"], train=False, use_boundary=cfg["use_boundary"],
+                      eval_crop="full" if use_tta else "center")
     dl = make_loader(ds, batch_size, False, num_workers=num_workers, persistent_workers=False)
     model = build_model(cfg, paths, load_init=False).cuda()
     sd = torch.load(run_dir / ckpt, map_location="cpu", weights_only=False)
     model.load_state_dict(sd["model"])
-    logits, y, ids = predict(model, dl, amp=cfg.get("amp", True))
+    if use_tta:
+        logits, y, ids = predict_tta(model, dl, tta, amp=cfg.get("amp", True))
+    else:
+        logits, y, ids = predict(model, dl, amp=cfg.get("amp", True))
+    ds.close()
     m, extra = compute_metrics(logits, y, names)
-    m.update(run_dir=str(run_dir), split=split, ckpt=ckpt, ckpt_epoch=sd.get("epoch"), split_type=cfg["split"])
-    out = run_dir / f"eval_{tag or split}_{Path(ckpt).stem}"
+    m.update(run_dir=str(run_dir), split=split, ckpt=ckpt, ckpt_epoch=sd.get("epoch"), split_type=cfg["split"], tta=tta or "none")
+    out = run_dir / (f"eval_{tag or split}_{Path(ckpt).stem}" + (f"_tta-{tta}" if tta else ""))
     write_outputs(out, m, extra, names, logits, y, ids)
     return m, out
 
@@ -122,8 +167,9 @@ def main():
     ap.add_argument("--ckpt", default="best.pt")
     ap.add_argument("--batch_size", type=int, default=64)
     ap.add_argument("--num_workers", type=int, default=4)
+    ap.add_argument("--tta", choices=TTA_MODES, help="default: no TTA (plain centre crop)")
     a = ap.parse_args()
-    m, out = evaluate_run(a.run_dir, a.split, a.ckpt, a.batch_size, a.num_workers)
+    m, out = evaluate_run(a.run_dir, a.split, a.ckpt, a.batch_size, a.num_workers, tta=a.tta)
     print(json.dumps({k: v for k, v in m.items() if k != "classification_report"}, indent=1))
     print("->", out)
 

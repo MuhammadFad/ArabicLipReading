@@ -100,3 +100,18 @@ The laptop crashed under sustained GPU load, so training runs go to Colab (`cola
    cache_info.json, sorted_labels.txt; audio.npy only for E4) and `checkpoints/` (3 .pth files).
 3. Open the notebook in Colab, T4 runtime, run the cells top to bottom. Paths come from `configs/paths.colab.yaml`;
    runs/ and reports/ are written to Drive. Every cell is safe to re-run (finished runs skipped, interrupted ones resumed).
+
+### 10b. Colab runner script and Pilot D
+`scripts/colab_setup.sh` (run from the repo root after mounting Drive; `DRIVE` defaults to `/content/drive/MyDrive/LRWAR_colab`):
+copies `cache/` (and `processed/` if present on Drive) to the runtime's local disk, skipping files already there with
+the same size; clones Ma et al.'s code into `third_party/` if missing; installs `requirements-colab.txt`; prints
+nvidia-smi and free disk space. Training reads the local copy; `configs/paths.colab.yaml` (set
+`LRWAR_PATHS=configs/paths.colab.yaml`) writes `runs/` (incl. `last.pt`/`best.pt`) and `reports/` to Drive, so a
+disconnect loses at most the current epoch.
+
+```bash
+DRIVE=/content/drive/MyDrive/LRWAR_colab bash scripts/colab_setup.sh
+python -u -X utf8 -m src.speedtest --set num_workers=2            # Step 2: speed test + 2-epoch accuracy check
+EXTRA="num_workers=2 channels_last=... cudnn_benchmark=..." bash scripts/pilot_D.sh   # Step 3: D1-D6 + TTA + report
+```
+`colab/pilot_D_colab.ipynb` runs all of it, choosing the flags from the speed test, and enforces the stop conditions.

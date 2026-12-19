@@ -80,13 +80,13 @@ def parse_set(pairs):
 
 
 # ----------------------------------------------------------------------------- seeding / env
-def set_seed(seed, deterministic=False):
+def set_seed(seed, deterministic=False, benchmark=False):
     import torch
     random.seed(seed)
     np.random.seed(seed)
     torch.manual_seed(seed)
     torch.cuda.manual_seed_all(seed)
-    torch.backends.cudnn.benchmark = not deterministic
+    torch.backends.cudnn.benchmark = bool(benchmark) and not deterministic  # cfg cudnn_benchmark (code default off)
     torch.backends.cudnn.deterministic = deterministic
 
 

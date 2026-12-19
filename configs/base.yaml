@@ -29,8 +29,12 @@ aug:
   flip: 0.5
   noise: true              # audio only: babble noise
 
+eval_every: 1              # validate every N epochs (+ always the last); best.pt only on validation epochs
+max_run_min: null          # optional: stop (resumable) if a run is projected to take longer than this
+
 amp: true
-channels_last: true
+channels_last: true        # code default off; true = what every run so far used (see C15/C16 in HYPERPARAMS_LOG.md)
+cudnn_benchmark: true      # code default off; true = old behaviour (set_seed always enabled it unless deterministic)
 num_workers: 4
 persistent_workers: true
 cache_ram: true            # C2 in HYPERPARAMS_LOG.md (~4 GB RAM, shared with workers)

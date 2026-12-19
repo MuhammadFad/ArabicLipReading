@@ -39,7 +39,7 @@ def build_model(cfg, paths, load_init=True):
     init = cfg["init"] if load_init else "random"
     if cfg["modality"] == "video":
         m = visual_model(init, cfg["use_boundary"], cfg.get("num_classes", 100), cfg["dropout"], paths)
-        if cfg.get("channels_last", True):
+        if cfg.get("channels_last", False):  # code default off; base.yaml sets it
             m.net.trunk.to(memory_format=torch.channels_last)
         m.zero_boundary = bool(cfg.get("zero_boundary", False))
     else:
@@ -166,7 +166,7 @@ def train_run(cfg, tag=None, resume=False, overwrite=False, train_idx=None, val_
     if (run_dir / "last.pt").exists() and not (resume or overwrite):
         raise SystemExit(f"{run_dir} already has last.pt: pass --resume to continue or --overwrite to restart")
     run_dir.mkdir(parents=True, exist_ok=True)
-    set_seed(cfg["seed"], cfg.get("deterministic", False))
+    set_seed(cfg["seed"], cfg.get("deterministic", False), cfg.get("cudnn_benchmark", False))
     names = load_labels(paths)
 
     sp, labels, speaker, sinfo = split_indices(paths, cfg["split"], cfg["modality"], log)
@@ -253,6 +253,7 @@ def train_run(cfg, tag=None, resume=False, overwrite=False, train_idx=None, val_
             csv.writer(f).writerow(fields)
     log(f"{rid}: {len(tr)} train / {len(va)} val clips, {steps_per_epoch} steps/epoch, epochs {start_epoch}->{cfg['epochs']}")
 
+    max_min = cfg.get("max_run_min")  # optional time guard (Pilot D: 25 min/run)
     for ep in range(start_epoch, cfg["epochs"]):
         torch.cuda.reset_peak_memory_stats()
         t0 = time.perf_counter()
@@ -261,13 +262,13 @@ def train_run(cfg, tag=None, resume=False, overwrite=False, train_idx=None, val_
         t1 = time.perf_counter()
         if not math.isfinite(st["loss"]):
             raise SystemExit(f"DIVERGED: {rid} epoch {ep + 1} train loss {st['loss']} (stopping)")
-        ve = cfg.get("val_every", 1)
+        ve = int(cfg.get("eval_every", cfg.get("val_every", 1)))  # val_every = old name
         if (ep + 1) % ve == 0 or ep + 1 == cfg["epochs"]:
             lv, yv, _, vloss = eval_logits(model, dl_va, cfg)
             vtop1 = float((lv.argmax(1) == yv).mean())
             vtop5 = float((np.argsort(-lv, 1)[:, :5] == yv[:, None]).any(1).mean())
         else:
-            vloss = vtop1 = vtop5 = float("nan")  # skipped (val_every > 1); never counts as best
+            vloss = vtop1 = vtop5 = float("nan")  # skipped (eval_every > 1); NaN > best is False -> best.pt untouched
         t2 = time.perf_counter()
         peak = torch.cuda.max_memory_allocated() / 1e9
         is_best = vtop1 > best
@@ -290,6 +291,13 @@ def train_run(cfg, tag=None, resume=False, overwrite=False, train_idx=None, val_
             f"val loss {vloss:.4f} top1 {vtop1:.4f} top5 {vtop5:.4f}{' *' if is_best else ''} | "
             f"{t2 - t0:.1f}s (data {st['data_sec']:.1f}s, compute {st['compute_sec']:.1f}s, eval {t2 - t1:.1f}s) "
             f"peak {peak:.2f} GB")
+        if max_min:
+            with open(log_path, newline="") as f:
+                secs = [float(r["epoch_sec"]) for r in csv.DictReader(f)]
+            proj = np.mean(secs) * cfg["epochs"] / 60
+            if proj > max_min and ep + 1 < cfg["epochs"]:
+                raise SystemExit(f"TOO SLOW: {rid} projected {proj:.1f} min for {cfg['epochs']} epochs "
+                                 f"(limit {max_min} min, mean epoch {np.mean(secs):.0f}s); last.pt kept, --resume continues")
     tb.close()
 
     # -- final evaluation with the selected checkpoint
@@ -402,7 +410,7 @@ def bench_one(cfg, paths, idx, labels, bs, workers, cache_ram, steps=50, warmup=
 
 def run_benchmark(cfg, paths, batch_sizes=(16, 32, 64), workers=(0, 4, 8), cache=(False, True), n_clips=1000,
                   steps=50, log=print, out_dir=None):
-    set_seed(cfg["seed"])
+    set_seed(cfg["seed"], cfg.get("deterministic", False), cfg.get("cudnn_benchmark", False))
     sp, labels, _, _ = split_indices(paths, "official", cfg["modality"])
     n_train_full, n_val_full = len(sp["train"]), len(sp["val"])
     rs = np.random.RandomState(0)

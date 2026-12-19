@@ -59,7 +59,7 @@ def main():
     rows = []
     for f, (tr_pos, te_pos) in enumerate(splitter):
         fold_cfg = dict(cfg, name=cv_name, split="official", epochs=epochs, select="last",
-                        val_every=a.val_every or epochs,  # held-out fold scored at the end only (saves time)
+                        eval_every=a.val_every or epochs,  # held-out fold scored at the end only (saves time)
                         delete_checkpoints_when_done=not a.keep_checkpoints)
         done = out_dir / f"fold{f}.json"
         if done.exists():
