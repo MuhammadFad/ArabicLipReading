@@ -218,3 +218,38 @@ the run stops with "TOO SLOW". last.pt is kept, so it can resume. Pilot D uses 2
   installs requirements and prints nvidia-smi.
 - Training reads local files; runs (with last.pt / best.pt) and reports go to Drive.
 - No effect on training.
+
+### 2026-12-20 - Pilot C (laptop) and timestamp-free evaluation
+
+**C24. Bug fix: `--set lr=6e-4` was read as the string "6e-4", and the run crashed in AdamW with a TypeError
+before any training.** YAML 1.1 only reads exponent numbers as floats when they contain a dot (`6.0e-4`).
+- Fix: `parse_set` now converts number-like strings explicitly (`6e-4` → 0.0006, `1.2e-3` → 0.0012).
+- Earlier runs were not affected: Pilot B computed its values in Python (`0.0006`), and the config files use `3.0e-4`.
+- Pilot D's script passes `lr=6e-4` / `lr=1.2e-3`, so it needs this fix. It must be pushed before Pilot D runs on Colab.
+
+**C25. Pilot C design (laptop RTX 4060, `scripts/pilot_C.sh`).**
+- Common settings: E3 (LRW boundary init + boundary input), lr 6e-4 (the Pilot B winner), 8 epochs, 20 %
+  stratified subset (subset_seed 0), full val, batch 32, AMP, num_workers 4, RAM cache. channels_last and
+  cudnn.benchmark stay on, as in Pilot B.
+- Run C1: dropout 0.1, seed 1. Why: Pilot B showed dropout 0.3 hurting (−1.3 pp), so check the other direction.
+- Run C2: dropout 0.2, seed 2. Why: a seed repeat of Pilot B lr2 (86.76 %, seed 1), our first noise estimate.
+- Caveat: Pilot B ran on a Colab T4 and Pilot C on the laptop, so the C2 vs B-lr2 gap also includes hardware and
+  non-deterministic cuDNN differences.
+
+**C26. Timestamp-free evaluation (evaluation only; no training change).**
+- Built by `src/data/build_eval_windows.py` into a separate cache, `C:/lrwar/cache_eval` (val only). The training
+  cache is untouched.
+- Evaluated by `src/eval_windows.py`, using each run's best.pt.
+- Window modes:
+  - word_centred: the training input; checked to be bit-identical to the cache.
+  - fixed_centre: 29 frames centred on the clip centre n_src/fps/2. It is fed to the model exactly like training
+    (29 × 88 × 88), so no change to how the model is fed.
+  - full_clip_centre: all 29–32 frames at 25 fps (939 val clips have 30 frames, 911 have 31). Batched by length;
+    the DC-TCN averages over time, so this needs no model change.
+- Boundary modes:
+  - true: from the CSV times.
+  - zero: all zeros.
+  - fixed: one span for all clips, the mean over the 14,949 train clips, 0.329–0.777 s.
+- Val facts: the word centre is on average 0.055 s (sd 0.050) before the clip centre; only 24 / 1,873 clips are off
+  by more than 0.2 s. The fixed-centre window holds 99.4 % of each word's frames. The fixed span agrees with the
+  true boundary on 86–87 % of frames.

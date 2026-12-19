@@ -75,6 +75,11 @@ def parse_set(pairs):
                 val = v  # e.g. "{runs_root}/x.npy" is a path template, not a mapping
         except yaml.YAMLError:
             val = v  # plain string (path templates etc.)
+        if isinstance(val, str):  # YAML 1.1 reads "6e-4" (no dot) as a string: parse numbers explicitly
+            try:
+                val = float(val) if any(c in val.lower() for c in ".e") or val.lower() in ("inf", "nan") else int(val)
+            except ValueError:
+                pass
         d[ks[-1]] = val
     return out
 
