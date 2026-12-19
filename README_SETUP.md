@@ -85,7 +85,7 @@ python -X utf8 scripts/speaker_cluster.py split                    # -> splits/s
 ## 9. Results (this machine)
 | step | result |
 |---|---|
-| audit | 19,962 clips (expected 20,000); 6 clips without audio; 976 clips not 25 fps; 18,683 kept by the official exactly-once rule (1,279 = 6.41% dropped) |
+| audit | 19,962 clips (expected 20,000); 0 clips without audio (earlier "6" was an ffprobe-parsing bug, fixed); 976 clips not 25 fps; 18,683 kept by the official exactly-once rule (1,279 = 6.41% dropped) |
 | preprocessing | 19,962/19,962 clips, 0 failures (see `C:\lrwar\processed\failures.log`); ~60 min on 16 workers incl. one restart |
 | boundaries | 18,683 vectors (one per kept clip) |
 | speakers | 36 clusters at cosine-distance threshold 0.52 (face-crop embeddings, KMeans 300 -> average-linkage); very unbalanced, see `reports/speakers/` |

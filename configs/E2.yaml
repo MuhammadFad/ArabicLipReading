@@ -1,0 +1,5 @@
+# E2 (RQ1): initialised from the English LRW video model, no boundaries
+base: base.yaml
+name: E2_lrw_video
+init: lrw_video
+use_boundary: false

@@ -1,0 +1,37 @@
+# Defaults shared by every experiment. Each E*.yaml sets `base: base.yaml` and overrides a few keys.
+name: base
+modality: video            # video | audio
+split: official            # official | speaker  (override with --split)
+init: random               # random | lrw_video | lrw_boundary | lrw_audio_boundary
+use_boundary: false
+num_classes: 100
+seed: 1
+deterministic: false       # true = cudnn deterministic (slower)
+
+epochs: 30                 # fixed budget for every main experiment; no early stopping
+select: best               # final checkpoint = best val top-1 ("last" for CV folds)
+batch_size: 32
+grad_accum: 1              # effective batch = batch_size * grad_accum
+eval_batch_size: 64
+optimizer: adamw           # adamw | sgd
+lr: 3.0e-4
+weight_decay: 0.01         # AdamW (Ma et al. use 1e-2)
+momentum: 0.9              # SGD
+sgd_weight_decay: 1.0e-4   # SGD (Ma et al. use 1e-4)
+warmup_epochs: 1
+min_lr_ratio: 0.01         # cosine decays to lr * min_lr_ratio
+grad_clip: 5.0
+label_smoothing: 0.0
+dropout: 0.2               # DC-TCN dropout (released models: 0.2)
+mixup_alpha: 0.4           # Ma et al. default; 0 = off
+aug:
+  time_mask_max: 15        # frames (0.6 s at 25 fps), 1 mask per clip
+  flip: 0.5
+  noise: true              # audio only: babble noise
+
+amp: true
+channels_last: true
+num_workers: 4
+persistent_workers: true
+cache_ram: true            # C2 in HYPERPARAMS_LOG.md (~4 GB RAM, shared with workers)
+distill: null

@@ -1,0 +1,5 @@
+# E1 baseline: ResNet-18 + DC-TCN from random init, no boundaries
+base: base.yaml
+name: E1_random
+init: random
+use_boundary: false

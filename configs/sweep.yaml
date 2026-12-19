@@ -1,0 +1,12 @@
+# One-factor-at-a-time sweep around the default config (official split, val set for selection only).
+base_config: configs/E2.yaml
+epochs: 8
+split: official
+factors:
+  lr: [1.0e-4, 3.0e-4, 1.0e-3]
+  batch_size: [16, 32]
+  dropout: [0.2, 0.5]
+  optimizer: [adamw, sgd]
+  label_smoothing: [0.0, 0.1]
+# SGD needs a larger step size than AdamW; its run uses this LR (documented deviation from pure OFAT).
+sgd_lr: 1.0e-2

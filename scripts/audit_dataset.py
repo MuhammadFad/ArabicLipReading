@@ -80,20 +80,26 @@ def md5(path: Path):
     return h.hexdigest()
 
 
-def probe_audio(path: Path):
-    try:
-        out = subprocess.run(
-            ["ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries",
-             "stream=codec_name,sample_rate,channels:format=duration", "-of", "json", str(path)],
-            capture_output=True, text=True, timeout=60)
-        j = json.loads(out.stdout or "{}")
-        st = j.get("streams", [])
-        if not st:
-            return dict(has_audio=False, a_dur=None, a_sr=None)
-        return dict(has_audio=True, a_dur=float(j["format"].get("duration", 0)),
-                    a_sr=int(st[0].get("sample_rate", 0)))
-    except Exception as e:  # noqa
-        return dict(has_audio=False, a_dur=None, a_sr=None, a_err=str(e))
+def probe_audio(path: Path, retries=3):
+    """has_audio is True/False only when ffprobe answered; a probe error is reported as such (a_err), never as
+    'no audio'. (v1 of this script parsed JSON and counted 6 intermittent parse failures as audio-less clips.)"""
+    err = None
+    for _ in range(retries):
+        try:
+            sr = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries",
+                                 "stream=sample_rate", "-of", "csv=p=0", str(path)],
+                                capture_output=True, text=True, timeout=60)
+            du = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(path)],
+                                capture_output=True, text=True, timeout=60)
+            if sr.returncode != 0 or du.returncode != 0:
+                raise RuntimeError((sr.stderr + du.stderr).strip()[:200])
+            s = sr.stdout.strip().split(",")[0]
+            if not s:
+                return dict(has_audio=False, a_dur=None, a_sr=None)
+            return dict(has_audio=True, a_dur=float(du.stdout.strip() or 0), a_sr=int(s))
+        except Exception as e:  # noqa
+            err = str(e)
+    return dict(has_audio=None, a_dur=None, a_sr=None, a_err=err)
 
 
 def fingerprint(path: Path):
@@ -156,6 +162,14 @@ def main():
         recs, bits, thumbs = pickle.load(open(cache, "rb"))
         if len(recs) == len(clips):
             print("loaded cache")
+            redo = [i for i, r in enumerate(recs) if r.get("a_err") or not r.get("has_audio")]
+            if redo:
+                print(f"re-probing audio of {len(redo)} clips without a confirmed audio stream")
+                for i in redo:
+                    for k in ("has_audio", "a_dur", "a_sr", "a_err"):
+                        recs[i].pop(k, None)
+                    recs[i].update(probe_audio(clips[i]["mp4"]))
+                pickle.dump((recs, bits, thumbs), open(cache, "wb"))
         else:
             recs = None
     else:
@@ -192,11 +206,12 @@ def main():
 
     # ---------------- 2. completeness
     no_csv = [r for r in recs if not r["has_csv"]]
-    no_audio = [r for r in recs if not r["has_audio"]]
+    no_audio = [r for r in recs if r["has_audio"] is False]
+    probe_err = [r for r in recs if r["has_audio"] is None]
     unreadable = [r for r in recs if r["n_frames"] == 0]
     label_mismatch = [r for r in recs if r["label"] != r["folder_word"]]
     summary.update(
-        clips_without_csv=len(no_csv), clips_without_audio=len(no_audio),
+        clips_without_csv=len(no_csv), clips_without_audio=len(no_audio), audio_probe_errors=len(probe_err),
         clips_unreadable_video=len(unreadable), orphan_or_extra_files=orphans[:50],
         n_orphan_or_extra_files=len(orphans),
         filename_label_vs_folder_mismatch=len(label_mismatch),
@@ -292,7 +307,7 @@ def main():
         md += ["| word | split | count | expected |", "|---|---|---|---|"]
         md += [f"| {d['word']} | {d['split']} | {d['count']} | {d['expected']} |" for d in deviations]
     md += ["", "## 2. Completeness", "",
-           f"- Clips without CSV: **{len(no_csv)}**; without audio stream: **{len(no_audio)}**; unreadable video: **{len(unreadable)}**",
+           f"- Clips without CSV: **{len(no_csv)}**; without audio stream: **{len(no_audio)}** (ffprobe errors: {len(probe_err)}); unreadable video: **{len(unreadable)}**",
            f"- Orphan CSVs / unexpected files: {len(orphans)}",
            f"- Filename label != folder name: {len(label_mismatch)}",
            f"- Frame counts: {summary['frame_count_dist']}; fps: {summary['fps_dist']}; resolution: {summary['resolution_dist']}",

@@ -1,0 +1,9 @@
+# E5 (RQ3): E3 + audio-to-visual knowledge distillation from E4's logits on the same split
+base: E3.yaml
+name: E5_lrw_boundary_kd
+distill:
+  # produced by: python -X utf8 -m src.teacher --config configs/E4.yaml --split <split>
+  teacher_logits: "{runs_root}/E4_audio_teacher_{split}_s{teacher_seed}/teacher_logits.npy"
+  teacher_seed: 1
+  alpha: 0.5
+  T: 4.0

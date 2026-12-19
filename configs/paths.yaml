@@ -1,0 +1,11 @@
+# All paths used by src/. Relative paths are resolved against the project root.
+# On Colab copy this file (e.g. configs/paths.colab.yaml) and point LRWAR_PATHS at it:
+#   export LRWAR_PATHS=configs/paths.colab.yaml
+raw_root: LRW-AR/LRW-AR                       # original dataset (mp4 + csv)
+processed_root: C:/lrwar/processed            # output of scripts/preprocess_lrwar.py
+cache_root: C:/lrwar/cache                    # output of python -m src.data.build_cache (29-frame windows)
+splits_root: splits
+checkpoints_root: checkpoints                 # released LRW checkpoints (Ma et al.)
+runs_root: runs                               # every training/eval run writes here
+reports_root: reports
+third_party_tcn: third_party/Lipreading_using_Temporal_Convolutional_Networks

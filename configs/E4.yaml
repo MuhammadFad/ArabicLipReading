@@ -1,0 +1,9 @@
+# E4: audio teacher, initialised from the LRW audio+boundary model, fine-tuned on the train split only
+base: base.yaml
+name: E4_audio_teacher
+modality: audio
+init: lrw_audio_boundary
+use_boundary: true
+mixup_alpha: 0.4
+channels_last: false
+batch_size: 64              # C4 in HYPERPARAMS_LOG.md: audio model is launch-bound, bs 64 ~2.5x faster per clip

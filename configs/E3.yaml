@@ -1,0 +1,5 @@
+# E3 (RQ2): initialised from the English LRW video+boundary model, word-boundary indicator as extra input
+base: base.yaml
+name: E3_lrw_boundary
+init: lrw_boundary
+use_boundary: true

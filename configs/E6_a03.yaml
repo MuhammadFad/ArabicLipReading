@@ -1,0 +1,5 @@
+# E6 (optional): E5 with alpha = 0.3
+base: E5.yaml
+name: E6_kd_alpha0.3
+distill:
+  alpha: 0.3

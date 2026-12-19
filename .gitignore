@@ -8,3 +8,10 @@ reports/audit/cache.pkl
 *.log
 __pycache__/
 *.pyc
+
+# training outputs: keep only the Phase-0 benchmark (source of numbers in HYPERPARAMS_LOG.md)
+runs/*
+!runs/benchmark/
+*.pt
+# generated figures (currently smoke-test only; regenerate with python -m src.report_plots)
+reports/results/

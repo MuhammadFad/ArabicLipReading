@@ -229,7 +229,8 @@
     }
   ],
   "clips_without_csv": 0,
-  "clips_without_audio": 6,
+  "clips_without_audio": 0,
+  "audio_probe_errors": 0,
   "clips_unreadable_video": 0,
   "orphan_or_extra_files": [],
   "n_orphan_or_extra_files": 0,
@@ -324,9 +325,8 @@
     "350x350": 1
   },
   "audio_sample_rates": {
-    "44100": 14651,
-    "48000": 5305,
-    "null": 6
+    "44100": 14654,
+    "48000": 5308
   },
   "annotations": {
     "train": {

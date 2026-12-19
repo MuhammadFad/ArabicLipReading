@@ -1,0 +1,66 @@
+{
+  "info": {
+    "n_train_full": 14949,
+    "n_val_full": 1873,
+    "eval_sec_per_clip": 0.009120114600000307,
+    "subset": 1000,
+    "measured_steps": 50,
+    "warmup_steps": 5,
+    "model": "E4_audio_teacher",
+    "amp": true,
+    "channels_last": false
+  },
+  "rows": [
+    {
+      "ok": true,
+      "data_s": 0.0010980580000250484,
+      "compute_s": 0.44938041199999135,
+      "step_s": 0.4504784700000164,
+      "peak_alloc_gb": 2.231940096,
+      "peak_reserved_gb": 2.403336192,
+      "gpu_util_mean": 34.84615384615385,
+      "gpu_util_max": 92.0,
+      "first_batch_s": 28.11299710000094,
+      "batch_size": 32,
+      "num_workers": 4,
+      "cache_ram": false,
+      "steps_per_epoch": 467,
+      "train_epoch_min": 3.506224091500128,
+      "epoch_min_incl_val": 3.7909236689301373,
+      "30_epochs_h": 1.8954618344650689
+    },
+    {
+      "ok": true,
+      "data_s": 0.001135490000160644,
+      "compute_s": 0.531502859999855,
+      "step_s": 0.5326383500000156,
+      "peak_alloc_gb": 2.233947136,
+      "peak_reserved_gb": 2.4117248,
+      "gpu_util_mean": 24.866666666666667,
+      "gpu_util_max": 79.0,
+      "first_batch_s": 24.486278200000015,
+      "batch_size": 32,
+      "num_workers": 4,
+      "cache_ram": true,
+      "steps_per_epoch": 467,
+      "train_epoch_min": 4.145701824166788,
+      "epoch_min_incl_val": 4.430401401596797,
+      "30_epochs_h": 2.2152007007983987
+    }
+  ],
+  "env": {
+    "python": "3.10.22",
+    "platform": "Windows-10-10.0.26300-SP0",
+    "torch": "2.5.1+cu121",
+    "cuda": "12.1",
+    "cudnn": 90100,
+    "gpu": "NVIDIA GeForce RTX 4060 Laptop GPU",
+    "cpu_count": 20,
+    "numpy": "2.2.6",
+    "sklearn": "1.7.2",
+    "cv2": "5.1.0",
+    "yaml": "6.0.5",
+    "tensorboard": "2.22.0",
+    "matplotlib": "3.10.9"
+  }
+}

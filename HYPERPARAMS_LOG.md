@@ -1,0 +1,84 @@
+# Hyperparameter & training-change log
+
+Every training setting, where it came from, and **every change with its reason**. Newest changes at the
+bottom of section 2. Numbers quoted as evidence come from logged runs/benchmarks (path given).
+Rule: no change to a training setting goes into `configs/` without an entry here.
+
+## 1. Starting configuration (`configs/base.yaml`) and why
+
+| setting | value | source / why |
+|---|---|---|
+| architecture | ResNet-18 (3-D frontend) + DC-TCN, swish | the released LRW models (Ma et al.), so their checkpoints load with `strict=True` |
+| DC-TCN | blocks [3,3,3,3], growth 384, kernels {3,5,7}, dilations {1,2,5}, reduced 512, SE on | `configs/lrw_resnet18_dctcn(_boundary).json` of the released checkpoints; must match to load them |
+| head | new `Linear(1664, 100)`, PyTorch default init | 100 LRW-AR words; only the 500-way LRW head is replaced |
+| input window | 29 frames @ 25 fps, centred on the word | the released models were trained on 29-frame LRW clips; user requirement |
+| frame-rate fix | 910 kept clips at 29.97/30/23.98 fps resampled to 25 fps by timestamp (nearest frame) | user requirement; keeps 1 frame = 40 ms so boundaries/audio line up |
+| padding | edge frames repeated when the window leaves the clip (6,792 clips, ~2 frames each) | words sit ~0.04 s before clip centre, so a centred 29-frame window often starts 1-2 frames early |
+| clip filter | keep only clips whose CSV has the target word exactly once: 18,683 kept, 1,279 dropped | replicates the official LRW-AR loader (comparability with Daou et al.) |
+| crop / normalise | random 88x88 crop (train), centre crop (eval); (x/255 - 0.421)/0.165 | Ma et al.'s LRW pipeline = what the checkpoints expect |
+| flip | horizontal, p = 0.5 | Ma et al. |
+| time mask | 1 mask, length U[0,15) frames (<=0.6 s), filled with clip mean | Ma et al. (`TimeMask(T=0.6*25, n_mask=1)`) |
+| mixup | alpha = 0.4, mixes inputs, boundaries and teacher targets with the same lambda | Ma et al. default (`--alpha 0.4`) |
+| optimizer | AdamW, lr 3e-4, weight decay 1e-2 | Ma et al. defaults (`--optimizer adamw --lr 3e-4`, wd 1e-2) |
+| schedule | 1 warm-up epoch (linear), cosine to 1 % of lr, stepped per optimizer step | Ma et al. use cosine; warm-up added because a new random head on a pretrained trunk gives large early gradients |
+| batch size | 32 | Ma et al. default; confirmed best on this GPU (Phase 0, below) |
+| epochs | 30, no early stopping, model = best val top-1 | user requirement (fixed budget for fair comparison) |
+| grad clip | max-norm 5.0 | safety under AMP + new head; not in Ma et al. |
+| label smoothing | 0.0 | Ma et al. use plain CE; 0.1 is tested in the sweep |
+| dropout | 0.2 (DC-TCN) | released models' value; 0.5 is tested in the sweep |
+| precision | AMP fp16 autocast + GradScaler, channels_last trunk | user requirement (speed / memory) |
+| seed | 1 | fixed; logged in every `runs/<id>/config.json` |
+| KD (E5) | alpha 0.5, T 4 | user specification; E6 tests alpha 0.3 / 0.7 |
+| audio teacher aug | babble noise at SNR in {-5,0,5,10,15,20 dB, clean}, per-utterance normalisation | Ma et al. audio pipeline |
+
+## 1b. Earlier changes (data / preprocessing / splits, made before any training) and why
+
+These were made in the setup sessions and change what the models are trained and evaluated on.
+
+| # | change | old -> new | why / evidence |
+|---|---|---|---|
+| P1 | mouth-crop wrapper (`src/mouth_crop.py`) instead of running the official script | official `run_generate_training_data.py` -> wrapper reusing its functions | official script crashes on frames with no face (`predictor(gray, None)`), imports mediapipe, and uses `cp` (absent on Windows). Crop maths unchanged (5-frame smoothing, mean-face warp, 96x96, landmarks 48:68) |
+| P2 | frames without a detected face are interpolated | crash -> linear interpolation of landmarks | same logic as the repo's `landmarks_interpolate`; in practice 0 clips needed it (all frames had a face) |
+| P3 | dlib detector upsampling kept at 1 | (considered 0 for speed) -> 1 | faithful to the official config; 0 failures over 19,962 clips |
+| P4 | boundary vectors use the real annotated start/end | Ma et al.: centred interval from duration only -> annotated times | LRW-AR words are not exactly centred; we have the times, so use them. Frame i is "1" if its centre (i+0.5)/fps is inside [start, end) |
+| P5 | boundary vectors use each clip's real fps | fixed 25 fps -> per-clip fps (audit found 976 non-25 fps clips) | a 30 fps clip at 25 fps would put the word in the wrong frames. Superseded for training by the 25 fps resampled windows (section 1) |
+| P6 | speaker embeddings from tight face crops | whole 256x256 frame -> face box from the saved dlib landmarks (x1.35 margin) | whole-frame clusters merged many different anchors (studio background dominated); see `reports/speakers_fullframe_v1/` vs `reports/speakers/` |
+| P7 | speaker clustering: KMeans(300) -> average-linkage (cosine), threshold 0.52 -> 36 clusters | target ~36 (user) | 36 = number of speakers reported for LRW-AR. Known weakness: very unbalanced (3,288 ... 1 clips), several clusters merge people |
+| P8 | speaker-independent split search also maximises the embedding distance between val/test and train clusters; clusters < 100 clips stay in train | word coverage only -> coverage + separation (min cosine distance 0.552) | merging people is safe (they stay together), splitting one person across clusters is the leakage risk, so prefer val/test clusters far from every train cluster |
+| P9 | audit: audio check fixed | 6 clips reported "no audio" -> 0 (all have AAC audio) | ffprobe JSON parsing failed intermittently and was counted as "no audio"; now CSV output + retries, and a probe error is never counted as missing audio |
+| P10 | truncated files regenerated | 10 `.npz` + 7 `.wav` corrupt after a killed run -> regenerated | found by re-reading every file; `preprocess_lrwar.py` is resumable |
+| P11 | training cache of fixed 29-frame windows (`src/data/build_cache.py`) | per-sample resampling at load time -> once, into a memmap | same result as resampling "at load time", but done once (38 s) so data loading never limits the GPU; audio (29 x 640 samples) and boundaries use the identical window |
+| P13 | `--set` overrides accept path templates | `{runs_root}/...` was parsed as a YAML mapping and crashed -> kept as a string | needed to point E5 at a specific teacher-logits file (found in the Phase-0 smoke test) |
+| P12 | smoke-test bug fixed in `train.py` | `--subset` drew a different random val subset for the final evaluation than for the per-epoch val | made both use the same clips, so the two val numbers are comparable |
+
+## 2. Changes (chronological)
+
+### 2026-12-19 - Phase 0 benchmark decisions (no training run yet)
+
+**C1. Visual batch size stays 32 (64 rejected).**
+- Evidence: `runs/benchmark/E2_lrw_video/benchmark.csv`. bs 64 reserves 8.5-8.9 GB on the 8 GB RTX 4060, so Windows spills into
+  shared system memory; steps became erratic (1.1-10.7 s). bs 16 and 32 cost the same per clip (~18.7 ms).
+- Why: no speed gain possible above 32, 64 is unsafe; 32 is also Ma et al.'s value.
+
+**C2. Visual data loading: num_workers 4, cache_ram off -> on (now the default in `configs/base.yaml`).**
+- Evidence: same file. bs 32: 0.537 s/step, GPU util 92 % (best of the grid); workers 0 adds ~6 % data time.
+- Why: training is GPU-bound; 4 workers remove the data wait. RAM cache costs ~4 GB of 31.6 GB.
+
+**C3. AdamW switched to the fused implementation (`fused_optimizer: true`).**
+- Old: default (foreach) AdamW. New: `torch.optim.AdamW(..., fused=True)`. Same update rule.
+- Evidence: isolated timing, optimizer step 28 ms -> 21 ms (E2), 31 -> 19 ms (E4).
+- Why: free ~1-2 % speed-up, numerically the same algorithm.
+
+**C4. Audio teacher (E4) batch size 32 -> 64.**
+- Evidence: `runs/benchmark/E4_audio_teacher_bs32/` vs `runs/benchmark/E4_audio_teacher/`: per-clip cost 14 ms (bs 32, GPU util 25-35 %)
+  vs ~4-6 ms (bs 64, util 46-89 %); 3.8 GB at bs 64. The audio DC-TCN is launch-bound, so bigger batches amortise kernel launches.
+- Why: ~2.5x faster teacher training. The teacher is not part of the visual ablation, so this does not affect E1/E2/E3/E5 fairness.
+  lr kept at 3e-4 (not rescaled) to stay close to Ma et al.'s audio setting; revisit if the teacher underfits.
+
+**C5. CV folds validate only at the end (`val_every = epochs` in `src/cv.py`).**
+- Why: CV scores the last-epoch model on the held-out fold; per-epoch held-out evaluation would only cost time
+  (~1.6 min/epoch for a 3.4k-clip fold) and tempt epoch selection on the test fold.
+
+**C6. Sweep: the SGD run uses lr 1e-2 (others keep lr 3e-4).**
+- Why: AdamW's step size is not meaningful for SGD; SGD+momentum at 3e-4 would just look "broken". Deviation from a pure
+  one-factor-at-a-time design, documented in `configs/sweep.yaml`.

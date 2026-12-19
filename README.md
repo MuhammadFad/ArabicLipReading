@@ -43,7 +43,7 @@ python -X utf8 -m unittest tests.test_boundaries -v
 ## Key findings about the data (details in `reports/audit/audit_report.md`)
 - 19,962 clips, not 20,000 (38 missing); 35 word/split cells deviate from 160/20/20.
 - The official loader keeps only clips where the target word appears exactly once: 18,683 kept, 1,279 (6.41 %) dropped.
-- 976 clips are 29.97/30/23.98 fps rather than 25; 6 clips have no audio stream.
+- 976 clips are 29.97/30/23.98 fps rather than 25 (resampled to 25 fps for training). All clips have audio (an earlier "6 clips without audio" was an audit bug, fixed).
 - Preprocessing: 19,962 / 19,962 clips, 0 failures.
 - Speaker clustering is imperfect: 36 clusters but very unbalanced, and several large clusters merge multiple people.
   The speaker-independent val/test sets therefore contain only male presenters. Treat them as a first version and
