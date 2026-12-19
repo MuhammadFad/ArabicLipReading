@@ -1,0 +1,485 @@
+{
+  "total_clips": 19962,
+  "expected_total": 20000,
+  "missing_vs_expected": 38,
+  "clips_per_split": {
+    "train": 15975,
+    "val": 1997,
+    "test": 1990
+  },
+  "words_per_split": {
+    "train": 100,
+    "val": 100,
+    "test": 100
+  },
+  "n_words": 100,
+  "n_labels_in_sorted_labels": 100,
+  "label_folders_match_sorted_labels": true,
+  "n_word_split_cells_deviating": 35,
+  "deviations": [
+    {
+      "word": "إن",
+      "split": "train",
+      "count": 161,
+      "expected": 160
+    },
+    {
+      "word": "الحكومة",
+      "split": "test",
+      "count": 19,
+      "expected": 20
+    },
+    {
+      "word": "الخارجية",
+      "split": "test",
+      "count": 19,
+      "expected": 20
+    },
+    {
+      "word": "الدفاع",
+      "split": "test",
+      "count": 19,
+      "expected": 20
+    },
+    {
+      "word": "الدولي",
+      "split": "test",
+      "count": 19,
+      "expected": 20
+    },
+    {
+      "word": "الذي",
+      "split": "train",
+      "count": 159,
+      "expected": 160
+    },
+    {
+      "word": "السلام",
+      "split": "test",
+      "count": 19,
+      "expected": 20
+    },
+    {
+      "word": "العاصمة",
+      "split": "train",
+      "count": 159,
+      "expected": 160
+    },
+    {
+      "word": "اللقاء",
+      "split": "train",
+      "count": 159,
+      "expected": 160
+    },
+    {
+      "word": "اللقاء",
+      "split": "val",
+      "count": 19,
+      "expected": 20
+    },
+    {
+      "word": "الله",
+      "split": "train",
+      "count": 159,
+      "expected": 160
+    },
+    {
+      "word": "المتحدة",
+      "split": "train",
+      "count": 159,
+      "expected": 160
+    },
+    {
+      "word": "المجلس",
+      "split": "train",
+      "count": 159,
+      "expected": 160
+    },
+    {
+      "word": "المجلس",
+      "split": "test",
+      "count": 19,
+      "expected": 20
+    },
+    {
+      "word": "الوزراء",
+      "split": "val",
+      "count": 19,
+      "expected": 20
+    },
+    {
+      "word": "اليمنية",
+      "split": "test",
+      "count": 19,
+      "expected": 20
+    },
+    {
+      "word": "بأن",
+      "split": "train",
+      "count": 159,
+      "expected": 160
+    },
+    {
+      "word": "بعد",
+      "split": "train",
+      "count": 159,
+      "expected": 160
+    },
+    {
+      "word": "تنظيم",
+      "split": "train",
+      "count": 159,
+      "expected": 160
+    },
+    {
+      "word": "رئيس",
+      "split": "train",
+      "count": 159,
+      "expected": 160
+    },
+    {
+      "word": "عدد",
+      "split": "test",
+      "count": 19,
+      "expected": 20
+    },
+    {
+      "word": "على",
+      "split": "train",
+      "count": 159,
+      "expected": 160
+    },
+    {
+      "word": "على",
+      "split": "val",
+      "count": 19,
+      "expected": 20
+    },
+    {
+      "word": "عليكم",
+      "split": "train",
+      "count": 159,
+      "expected": 160
+    },
+    {
+      "word": "عن",
+      "split": "train",
+      "count": 158,
+      "expected": 160
+    },
+    {
+      "word": "في",
+      "split": "train",
+      "count": 159,
+      "expected": 160
+    },
+    {
+      "word": "قتل",
+      "split": "train",
+      "count": 159,
+      "expected": 160
+    },
+    {
+      "word": "قوات",
+      "split": "train",
+      "count": 159,
+      "expected": 160
+    },
+    {
+      "word": "لم",
+      "split": "train",
+      "count": 158,
+      "expected": 160
+    },
+    {
+      "word": "ما",
+      "split": "train",
+      "count": 158,
+      "expected": 160
+    },
+    {
+      "word": "مجلس",
+      "split": "test",
+      "count": 18,
+      "expected": 20
+    },
+    {
+      "word": "مصادر",
+      "split": "train",
+      "count": 159,
+      "expected": 160
+    },
+    {
+      "word": "منطقة",
+      "split": "train",
+      "count": 158,
+      "expected": 160
+    },
+    {
+      "word": "وأصيب",
+      "split": "train",
+      "count": 159,
+      "expected": 160
+    },
+    {
+      "word": "وذلك",
+      "split": "train",
+      "count": 159,
+      "expected": 160
+    }
+  ],
+  "clips_without_csv": 0,
+  "clips_without_audio": 6,
+  "clips_unreadable_video": 0,
+  "orphan_or_extra_files": [],
+  "n_orphan_or_extra_files": 0,
+  "filename_label_vs_folder_mismatch": 0,
+  "frame_count_dist": {
+    "30": 9512,
+    "31": 9413,
+    "37": 419,
+    "36": 358,
+    "38": 122,
+    "29": 66,
+    "35": 61,
+    "32": 6,
+    "33": 3,
+    "34": 2
+  },
+  "fps_dist": {
+    "25.0": 18986,
+    "29.97": 512,
+    "30.0": 461,
+    "23.98": 3
+  },
+  "resolution_dist": {
+    "256x256": 19831,
+    "406x406": 2,
+    "420x420": 1,
+    "334x334": 2,
+    "414x414": 2,
+    "412x412": 2,
+    "346x346": 3,
+    "360x360": 7,
+    "428x428": 2,
+    "368x368": 4,
+    "370x370": 4,
+    "366x366": 1,
+    "436x436": 1,
+    "388x388": 3,
+    "480x480": 1,
+    "276x276": 1,
+    "356x356": 6,
+    "460x460": 1,
+    "434x434": 1,
+    "294x294": 1,
+    "386x386": 2,
+    "358x358": 3,
+    "304x304": 1,
+    "310x310": 3,
+    "330x330": 3,
+    "402x402": 1,
+    "282x282": 3,
+    "340x340": 2,
+    "372x372": 1,
+    "328x328": 3,
+    "400x400": 2,
+    "298x298": 1,
+    "450x450": 3,
+    "364x364": 2,
+    "322x322": 2,
+    "384x384": 1,
+    "270x270": 2,
+    "354x354": 3,
+    "292x292": 1,
+    "336x336": 3,
+    "448x448": 1,
+    "348x348": 2,
+    "376x376": 1,
+    "312x312": 1,
+    "338x338": 1,
+    "394x394": 2,
+    "318x318": 2,
+    "300x300": 1,
+    "410x410": 2,
+    "258x258": 3,
+    "320x320": 2,
+    "418x418": 2,
+    "438x438": 1,
+    "452x452": 1,
+    "374x374": 2,
+    "344x344": 1,
+    "380x380": 3,
+    "456x456": 1,
+    "352x352": 2,
+    "342x342": 2,
+    "316x316": 2,
+    "302x302": 1,
+    "432x432": 1,
+    "478x478": 2,
+    "404x404": 1,
+    "396x396": 1,
+    "332x332": 1,
+    "306x306": 1,
+    "350x350": 1
+  },
+  "audio_sample_rates": {
+    "44100": 14651,
+    "48000": 5305,
+    "null": 6
+  },
+  "annotations": {
+    "train": {
+      "n": 15975,
+      "target_word_count_exact": {
+        "1": 14949,
+        "0": 1011,
+        ">1": 15
+      },
+      "kept_by_official_loader": 14949,
+      "dropped_by_official_loader": 1026,
+      "dropped_pct": 6.42,
+      "target_word_count_after_NFC_strip": {
+        "1": 14949,
+        "0": 1011,
+        ">1": 15
+      }
+    },
+    "val": {
+      "n": 1997,
+      "target_word_count_exact": {
+        "1": 1873,
+        "0": 123,
+        ">1": 1
+      },
+      "kept_by_official_loader": 1873,
+      "dropped_by_official_loader": 124,
+      "dropped_pct": 6.21,
+      "target_word_count_after_NFC_strip": {
+        "1": 1873,
+        "0": 123,
+        ">1": 1
+      }
+    },
+    "test": {
+      "n": 1990,
+      "target_word_count_exact": {
+        "1": 1861,
+        "0": 128,
+        ">1": 1
+      },
+      "kept_by_official_loader": 1861,
+      "dropped_by_official_loader": 129,
+      "dropped_pct": 6.48,
+      "target_word_count_after_NFC_strip": {
+        "1": 1861,
+        "0": 128,
+        ">1": 1
+      }
+    },
+    "all": {
+      "n": 19962,
+      "target_word_count_exact": {
+        "1": 18683,
+        "0": 1262,
+        ">1": 17
+      },
+      "kept_by_official_loader": 18683,
+      "dropped_by_official_loader": 1279,
+      "dropped_pct": 6.41,
+      "target_word_count_after_NFC_strip": {
+        "1": 18683,
+        "0": 1262,
+        ">1": 17
+      }
+    }
+  },
+  "dropped_by_word_top15": [
+    [
+      "إن",
+      82
+    ],
+    [
+      "للجزيرة",
+      62
+    ],
+    [
+      "الموجز",
+      54
+    ],
+    [
+      "مراسل",
+      53
+    ],
+    [
+      "عسكرية",
+      40
+    ],
+    [
+      "الإسرائيلي",
+      39
+    ],
+    [
+      "الإيراني",
+      38
+    ],
+    [
+      "الأنباء",
+      35
+    ],
+    [
+      "التركي",
+      31
+    ],
+    [
+      "طائرات",
+      29
+    ],
+    [
+      "ما",
+      29
+    ],
+    [
+      "جهته",
+      27
+    ],
+    [
+      "غارات",
+      26
+    ],
+    [
+      "الدولي",
+      23
+    ],
+    [
+      "جنوب",
+      22
+    ]
+  ],
+  "malformed_csv_rows": 0,
+  "kept_clips_with_bad_timing": 0,
+  "target_word_duration_s": {
+    "min": 0.05999999999999994,
+    "p5": 0.18,
+    "median": 0.40893,
+    "p95": 0.87,
+    "max": 1.139383
+  },
+  "duplicates": {
+    "exact_md5_groups": 0,
+    "pairs_total": 5668,
+    "pairs_cross_split": 1253,
+    "pairs_within_split": 4415,
+    "pairs_cross_split_same_word": 4,
+    "cross_split_by_pair": {
+      "train-val": 544,
+      "test-train": 468,
+      "test-val": 241
+    },
+    "params": {
+      "hamming_max_of_320": 24,
+      "thumb_mad_max": 6.0,
+      "note": "visual duplicates are candidates (cheap fingerprint); inspect duplicate_pairs.csv"
+    }
+  }
+}

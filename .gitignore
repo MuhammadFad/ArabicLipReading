@@ -1,0 +1,10 @@
+LRW-AR/
+# model weights and third-party clones (re-create via README_SETUP.md)
+checkpoints/
+third_party/
+
+# caches, logs, bytecode
+reports/audit/cache.pkl
+*.log
+__pycache__/
+*.pyc

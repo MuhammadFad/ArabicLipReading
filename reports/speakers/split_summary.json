@@ -1,0 +1,83 @@
+{
+ "stats": {
+  "train": {
+   "clips": 15851,
+   "kept_clips": 14761,
+   "speakers": 32,
+   "pct": 79.41
+  },
+  "val": {
+   "clips": 1897,
+   "kept_clips": 1818,
+   "speakers": 3,
+   "pct": 9.5
+  },
+  "test": {
+   "clips": 2214,
+   "kept_clips": 2104,
+   "speakers": 1,
+   "pct": 11.09
+  }
+ },
+ "val_clusters": [
+  9,
+  12,
+  14
+ ],
+ "test_clusters": [
+  2
+ ],
+ "min_kept_clips_per_word": {
+  "train": 96,
+  "val": 9,
+  "test": 9
+ },
+ "words_with_zero_clips": {
+  "train": 0,
+  "val": 0,
+  "test": 0
+ },
+ "speaker_overlap_train_test": 0,
+ "search_iters": 20000,
+ "seed": 0,
+ "min_cluster_for_val_test": 100,
+ "min_cosine_dist_valtest_cluster_to_nearest_train_cluster": 0.552,
+ "cluster_sizes": [
+  3288,
+  2668,
+  2214,
+  1232,
+  1191,
+  1063,
+  1062,
+  968,
+  911,
+  888,
+  755,
+  683,
+  594,
+  585,
+  415,
+  408,
+  328,
+  220,
+  179,
+  175,
+  30,
+  29,
+  9,
+  9,
+  8,
+  7,
+  7,
+  7,
+  6,
+  6,
+  4,
+  4,
+  3,
+  3,
+  2,
+  1
+ ]
+}
