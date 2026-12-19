@@ -60,6 +60,47 @@ class TestOptions(unittest.TestCase):
         self.assertEqual(tuple(xb.shape[1:]), (96, 96))
         self.assertTrue(torch.equal(xa, tta_views(xb[None], "none")[0][0]))
 
+    def test_boundary_aug(self):
+        from src.common import load_paths
+        from src.data.build_eval_windows import eval_cache_dir
+        from src.data.dataset import LRWARDataset
+        paths = load_paths()
+        d = eval_cache_dir(paths)
+        if not (d / "val_rows.npy").exists():
+            self.skipTest("no eval cache")
+        rows = np.load(d / "val_rows.npy")[:40]
+        labels = np.zeros(100000, np.int64)
+        span = [0.3286934948826008, 0.7768956179008629]
+        fixed = np.load(d / "boundary_word_centred_fixed.npy")[:40]
+        ds = LRWARDataset(paths, rows, labels, "video", True, True, boundary_aug=dict(p=1.0, p_fixed=1.0, span=span))
+        self.assertTrue(all(np.array_equal(ds[j][3].numpy(), fixed[j]) for j in range(40)))
+        ds = LRWARDataset(paths, rows, labels, "video", True, True, boundary_aug=dict(p=1.0, p_fixed=0.0, jitter_sec=0.0, span=span))
+        self.assertTrue(all(np.array_equal(ds[j][3].numpy(), ds.boundary[j]) for j in range(40)))  # zero jitter = true
+        ds = LRWARDataset(paths, rows, labels, "video", False, True, boundary_aug=dict(p=1.0, p_fixed=1.0, span=span))
+        self.assertIsNone(ds.baug)  # never on eval datasets
+
+    def test_time_shift_moves_frames_and_boundary_together(self):
+        from src.common import load_paths
+        from src.data.dataset import LRWARDataset
+        import random as _r
+        paths = load_paths()
+        if not (paths["cache_root"] / "frames.npy").exists():
+            self.skipTest("no cache")
+        labels = np.zeros(100000, np.int64)
+        aug = dict(time_mask_max=0, flip=0.0, time_shift_max=3)
+        ds = LRWARDataset(paths, [5], labels, "video", True, True, aug=aug)
+        ref = LRWARDataset(paths, [5], labels, "video", True, True, aug=dict(aug, time_shift_max=0))
+        seen = set()
+        for k in range(40):
+            _r.seed(k); np.random.seed(k); x, _, _, b = ds[0]
+            np.random.seed(k); x0, _, _, b0 = ref[0]  # same crop (numpy rng), no shift
+            s = int(np.argmax(b.numpy())) - int(np.argmax(b0.numpy()))
+            seen.add(s)
+            idx = np.clip(np.arange(29) - s, 0, 28)
+            self.assertTrue(torch.equal(x, x0[idx]) and torch.equal(b, b0[idx]))
+        self.assertTrue(seen <= set(range(-3, 4)) and len(seen) > 3)
+        self.assertEqual(LRWARDataset(paths, [5], labels, "video", False, True, aug=aug)[0][0].shape[0], 29)
+
 
 if __name__ == "__main__":
     unittest.main()

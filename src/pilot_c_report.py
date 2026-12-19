@@ -14,7 +14,10 @@ import numpy as np
 from src.common import load_paths
 
 PC = [("E3_lrw_boundary_official_s1_pilotC1_dropout0.1", "C1: dropout 0.1, seed 1"),
-      ("E3_lrw_boundary_official_s2_pilotC2_seed2", "C2: dropout 0.2, seed 2")]
+      ("E3_lrw_boundary_official_s2_pilotC2_seed2", "C2: dropout 0.2, seed 2"),
+      ("E3_lrw_boundary_official_s1_pilotC3_baug0.5", "C3: dropout 0.2, seed 1, boundary augmentation p 0.5"),
+      ("E3_lrw_boundary_official_s1_pilotC4_baug_tshift3", "C4: C3 + time shift ±3, seed 1"),
+      ("E3_lrw_boundary_official_s2_pilotC4_baug_tshift3", "C4: C3 + time shift ±3, seed 2")]
 REF = ("E3_lrw_boundary_official_s1_pilotB_lr2", "Pilot B lr2: dropout 0.2, seed 1 (reference)")
 WIN = ["word_centred", "fixed_centre", "full_clip_centre"]
 NICE = {"E2_lrw_video_official_s1_pilotA": "E2 (LRW video init, no boundary) - Pilot A",
@@ -23,7 +26,10 @@ NICE = {"E2_lrw_video_official_s1_pilotA": "E2 (LRW video init, no boundary) - P
         "E3_lrw_boundary_official_s1_pilotB_lr2": "E3 lr 6e-4 - Pilot B lr2 (8 ep)",
         "E3_lrw_boundary_official_s1_pilotB_boundary_off": "E3 trained with zero boundary - Pilot B boundary_off",
         "E3_lrw_boundary_official_s1_pilotC1_dropout0.1": "E3 lr 6e-4 dropout 0.1 - Pilot C1",
-        "E3_lrw_boundary_official_s2_pilotC2_seed2": "E3 lr 6e-4 seed 2 - Pilot C2"}
+        "E3_lrw_boundary_official_s2_pilotC2_seed2": "E3 lr 6e-4 seed 2 - Pilot C2",
+        "E3_lrw_boundary_official_s1_pilotC3_baug0.5": "E3 lr 6e-4 + boundary augmentation - Pilot C3",
+        "E3_lrw_boundary_official_s1_pilotC4_baug_tshift3": "E3 + boundary aug + time shift ±3 - Pilot C4 seed 1",
+        "E3_lrw_boundary_official_s2_pilotC4_baug_tshift3": "E3 + boundary aug + time shift ±3 - Pilot C4 seed 2"}
 
 
 def log_of(d):

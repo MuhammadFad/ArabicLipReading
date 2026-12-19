@@ -22,3 +22,7 @@ run () {  # run <tag> <seed> [overrides...]
 }
 run pilotC1_dropout0.1 1 dropout=0.1
 run pilotC2_seed2      2 dropout=0.2
+run pilotC3_baug0.5    1 dropout=0.2 "boundary_aug={p: 0.5, p_fixed: 0.5, jitter_sec: 0.1}"   # C27
+BA="boundary_aug={p: 0.5, p_fixed: 0.5, jitter_sec: 0.1}"   # C28: C3 + temporal shift (+-3 frames, edge frames repeated)
+run pilotC4_baug_tshift3 1 dropout=0.2 "$BA" aug.time_shift_max=3
+run pilotC4_baug_tshift3 2 dropout=0.2 "$BA" aug.time_shift_max=3

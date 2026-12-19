@@ -253,3 +253,125 @@ before any training.** YAML 1.1 only reads exponent numbers as floats when they 
 - Val facts: the word centre is on average 0.055 s (sd 0.050) before the clip centre; only 24 / 1,873 clips are off
   by more than 0.2 s. The fixed-centre window holds 99.4 % of each word's frames. The fixed span agrees with the
   true boundary on 86–87 % of frames.
+
+**Pilot C results (2026-12-20, laptop RTX 4060; `reports/pilot/pilot_C.md`).** Same recipe as Pilot B lr2: E3, lr 6e-4,
+8 epochs, 20 % subset, val only. Laptop speed: 68–71 s/epoch; the T4 did 49 s/epoch.
+
+| run | best val top-1 (ep) | val top-5 | vs Pilot B lr2 (86.76, seed 1, T4) |
+|---|---|---|---|
+| C1 dropout 0.1, seed 1 | 86.97 (8) | 98.08 | +0.21 pp |
+| C2 dropout 0.2, seed 2 | 86.17 (8) | 97.81 | −0.59 pp (= rerun noise) |
+
+- **First noise estimate:** a rerun of the same recipe moves best val by 0.59 pp. That includes hardware
+  differences. For scale, the binomial SE of a difference at n = 1,873 is about 1.1 pp.
+- **Decision: dropout stays 0.2.** 0.1 is +0.21 pp, inside the noise, so there is no reason to move away from the
+  released value.
+- **Pilot B gaps reread:** wd ×2 (−0.11) is noise; dropout 0.3 (−1.28) is borderline; lr ×2 (+1.76) is likely real.
+- Every curve was still rising at epoch 8.
+
+**Timestamp-free evaluation results (val; `runs/pilot/timestamp_free/results.csv`).** Drop from the normal input
+(word-centred window, true boundary) to the best fully timestamp-free setting:
+- E2: −2.9 pp (79.07 → 76.13, full clip).
+- E3 trained with zero boundary: −3.0 pp (80.19 → 77.20, full clip).
+- E3 boundary models: −7.8 to −10.6 pp (best recipe, Pilot B lr2: 86.76 → 77.84, full clip + fixed mean span).
+- The E3 dependence comes from the boundary vector, not the window. True boundary with the clip-centre window costs
+  only 1.5–2.9 pp; the fixed span instead of the true one costs 8.8–12.1 pp.
+- **All-zero boundaries collapse the boundary models to 5–12 %.** They never saw zeros in training, so never use
+  zeros with them.
+- The full clip is never worse than the fixed clip-centre window.
+- Without timestamps every model scores 74–79 %, within about 1–2 seed gaps of each other: the seed-2 rerun alone
+  moved E3's timestamp-free score by 2.3 pp.
+- Consequence for the app: proposed "boundary augmentation" pilot, waiting for user approval and not run. It would
+  replace the true boundary with the fixed or a jittered span on a share of training clips.
+
+**C27. Boundary augmentation (`boundary_aug`, default null = off), approved by the user 2026-12-20; Pilot C3.**
+- What it does: on a training clip, with probability p = 0.5, the boundary vector is rebuilt from an approximate
+  word span:
+  - half the time (p_fixed 0.5), the fixed mean train span 0.329–0.777 s, i.e. exactly the app's no-timestamp input;
+  - otherwise the true span with start and end each shifted by U(−0.1, +0.1) s (±2.5 frames).
+  - Same frame-centre rule as the cache. Mixup still mixes the (augmented) boundaries.
+  - Eval and val datasets never augment (unit test).
+- Why: timestamp-free evaluation showed the boundary models lose 8–12 pp when given the fixed span, and collapse when
+  given zeros. They have only ever seen exact boundaries. Training on approximate boundaries may keep the gain from
+  the true boundary while making the timestamp-free input usable, giving one model for the benchmark and the app.
+- Run C3: dropout 0.2, seed 1, and otherwise exactly the Pilot B lr2 / C2 recipe (E3, lr 6e-4, 8 epochs, 20 % subset,
+  val only, laptop).
+- Judged by two numbers: val with true boundaries (vs 86.76 / 86.17) and val timestamp-free (full clip + fixed
+  span, vs 77.84 / 75.55).
+
+**Pilot C3 result (boundary augmentation, C27; laptop, seed 1).**
+- With true timestamps: best val 85.48 at epoch 8, still rising (−1.28 pp vs Pilot B lr2's 86.76; C2 was 86.17).
+- Timestamp-free:
+  - full clip + fixed span 79.34 (+1.50 vs B lr2, +3.79 vs C2);
+  - word-centred window + fixed span 81.95 (+5.39 vs B lr2);
+  - zero boundary 26.6 % (B lr2: 9.4 %).
+- Read: robust to an approximate boundary, but the window-placement gap remains, and the timestamp-free gain is
+  within the 2.3 pp seed spread on that metric.
+- **Decision:** do not adopt for the benchmark recipe (costs about 1 pp). Keep it as the app-model candidate.
+  Temporal-shift augmentation is proposed next (needs approval, not run).
+
+**C28. Temporal-shift augmentation (`aug.time_shift_max`, default 0 = off), approved by the user 2026-12-20 with a
+limit; Pilot C4.**
+- What it does: on each training clip the 29 cached frames are shifted by s ~ U{−3..+3} frames, with the edge frames
+  repeated; this is the simple version, with no wider cache. The boundary vector moves with the frames, so the word
+  is no longer always at frame 14. Train only; validation unchanged.
+- Why: after boundary augmentation (C3), the remaining timestamp-free loss is window placement (C3 −2.6 to −4.9 pp
+  when the window is not word-centred). In val, the word centre sits 0.055 s (sd 0.050) before the clip centre, and
+  the full clip adds 1–3 frames, so ±3 frames covers that offset.
+- Run C4: the C3 recipe (boundary_aug p 0.5) + time_shift_max 3, seeds 1 and 2.
+- **Stop rule set by the user:** adopt only if it clearly helps, i.e. more than about 3 pp over C3 (79.34) on the
+  no-timestamp measure (full clip + fixed span). Otherwise stop here and move on.
+
+**Pilot C4 result (time shift, C28; laptop, about 8.3 min per run).**
+- Seed 1: best val 86.01 (ep 8). Seed 2: best val 85.37 (ep 7).
+- No timestamps (full clip + fixed span): 81.21 / 80.78, mean 81.00, which is **+1.66 pp over C3** (79.34).
+- **Decision: below the user's ~3 pp bar, so not adopted; the timestamp-free line stops here.**
+- Noted, without changing the decision:
+  - it closes the window-placement gap (clip-centre window 81.26 mean, +4.2 vs C3);
+  - it costs nothing with timestamps (85.69 mean);
+  - it is the best app candidate measured (about 81 % without timestamps).
+
+### 2026-12-20 - Pilot D results (Colab T4; TTA and report on the laptop)
+
+Setup: E3, official split, 50 % stratified train subset (7500 clips, subset_seed 0), full val (1873 clips), 10 epochs,
+eval every epoch, batch 32, base recipe lr 6e-4 / dropout 0.2 / wd 0.01 / mixup 0.4, channels_last + cudnn_benchmark on.
+Report: `reports/pilot/pilot_D.md` (+ `pilot_D_runs.csv`, `pilot_D_epochs.csv`, `pilot_D_tta.csv`). Val only.
+
+**Speed test (Step 2, 100 timed steps, T4).**
+- s/step: baseline 0.435, channels_last 0.328, cudnn_benchmark 0.369, both 0.317 (×1.37). GPU util 86–90 %.
+- Accuracy at 2 epochs: both 60.44 vs baseline 60.60 (seed 1); baseline seed 2 was 56.75, so the flag gap
+  (0.16 pp) is far inside seed noise (3.85 pp).
+- **Decision: keep both flags on (already the base.yaml value, the old behaviour); no config change.** T4/Colab only.
+  On the laptop, channels_last was slower in a 5-step smoke test, which is not a measurement.
+
+**Recipe runs (Step 3), best val top-1 (epoch), Δ vs D1:**
+| run | change | best val | Δ vs D1 | macro-F1 |
+|---|---|---|---|---|
+| D1 | reference | 92.95 (9) | — | 92.88 |
+| D2 | lr 1.2e-3 | 92.74 (9) | −0.21 | 92.70 |
+| D3 | label smoothing 0.1 | **93.49 (9)** | **+0.53** | **93.41** |
+| D4 | mixup off | 92.58 (8) | −0.37 | 92.49 |
+| D5 | mixup 0.2 | 92.69 (9) | −0.27 | 92.63 |
+| D6 | D1, seed 2 | stopped at epoch 3 (85.26) | not used | — |
+
+- D6 stopped when the Colab runtime quota ran out. Drive kept only epochs 1–3 of its log, and last.pt from epoch 2
+  (later epochs never synced). **Decision (user, 2026-12-20): do not finish it; close Pilot D without it.** Reasons:
+  it followed D1 up to epoch 3 (85.26 vs 85.42); one more seed gives only a rough noise figure; finishing it on the
+  laptop would mix GPUs and need a looser time limit.
+- So there is no measured seed noise at 50 %. The approximate yardstick is the Pilot C rerun gap (0.59 pp, 20 % subset).
+  Every Pilot D difference is within it or at its edge; the binomial 2 SE is 1.67 pp.
+- `src/pilot_d_report.py` changed so a partial D6 is never used as the noise estimate (it would have given 7.7 pp).
+  The fallback yardstick is marked * in the report.
+
+**TTA on D1 best.pt (epoch 9; run on the laptop RTX 4060, val):** none 92.95 (same as D1's own eval, sanity check
+passed), flip 92.85 (−0.11), crops5 93.17 (+0.21), flip_crops5 93.27 (+0.32, 10 views). Small; optional at
+reporting time, chosen on val and reported apart from the single-view number.
+
+**Decisions for the full-run recipe (pending the user's planning call):**
+- Keep lr 6e-4 (D2 slower early, no gain).
+- Keep mixup 0.4 (off / 0.2 both slightly lower; 30 epochs on the full set will overfit more).
+- **Add label smoothing 0.1**: best run, best macro-F1, ahead of D1 at every epoch. The gain (+0.53 pp, ~10 clips)
+  is at the edge of noise, so it is adopted as a cheap, low-risk change, not a proven gain.
+  `configs/base.yaml` is not changed (default stays 0.0 so the existing runs keep their meaning); the full-run
+  config/overrides set it.
+- Run at least two seeds of the final recipe, since Pilot D could not measure seed noise.

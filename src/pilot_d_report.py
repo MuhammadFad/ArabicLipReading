@@ -68,8 +68,14 @@ def main():
 
     by = {r["tag"]: r for r in runs if r["status"] != "missing"}
     d1, d6 = by.get("pilotD1_ref"), by.get("pilotD6_ref_seed2")
-    noise = abs(d1["best_val_top1"] - d6["best_val_top1"]) if d1 and d6 else None
-    noise_final = abs(d1["final_val_top1"] - d6["final_val_top1"]) if d1 and d6 else None
+    d6_done = bool(d6) and d6["status"] == "done"  # a partial D6 must not be used as a noise estimate
+    noise = abs(d1["best_val_top1"] - d6["best_val_top1"]) if d1 and d6_done else None
+    noise_final = abs(d1["final_val_top1"] - d6["final_val_top1"]) if d1 and d6_done else None
+    # fallback yardstick (approximate): Pilot C rerun noise, pilotB_lr2 (s1, Colab) vs pilotC2_seed2 (s2, laptop), 20% subset
+    pc = [pr / "E3_lrw_boundary_official_s1_pilotB_lr2", pr / "E3_lrw_boundary_official_s2_pilotC2_seed2"]
+    pc_noise = abs(np.subtract(*[json.load(open(q / "summary.json"))["best_val_top1"] for q in pc])) \
+        if all((q / "summary.json").exists() for q in pc) else None
+    yard = noise if noise is not None else pc_noise
     n_val = d1["n_val"] if d1 else None
     p = d1["best_val_top1"] if d1 else None
     se_diff = math.sqrt(2 * p * (1 - p) / n_val) if d1 else None  # binomial SE of a difference of two accuracies
@@ -89,8 +95,10 @@ def main():
         if r["status"] == "missing":
             L.append(f"| {r['tag']} | {r['change']} | {r['seed']} | missing | | | | | | | | |"); continue
         dlt = r["best_val_top1"] - d1["best_val_top1"] if d1 else None
-        inside = "—" if r["tag"] in ("pilotD1_ref", "pilotD6_ref_seed2") or noise is None else \
-            ("yes" if abs(dlt) <= noise else "no")
+        inside = "—" if r["tag"] in ("pilotD1_ref", "pilotD6_ref_seed2") or yard is None or r["status"] != "done" else \
+            ("yes" if abs(dlt) <= yard else "no") + ("" if noise is not None else "*")
+        if r["status"] != "done":
+            dlt = None
         L.append(f"| {r['tag']} | {r['change']} | {r['seed']} | {r['status']} | {f4(r['best_val_top1'])} ({r['best_epoch']}) "
                  f"| {f4(r['val_top5_at_best'])} | {f4(r['final_val_top1'])} | {'' if dlt is None else f'{dlt * 100:+.2f} pp'} "
                  f"| {inside} | {'yes' if r['still_rising_last3'] else 'no'} | {r['mean_epoch_sec']:.0f} | {r['total_min']:.1f} |")
@@ -102,6 +110,17 @@ def main():
               f"- for scale: binomial SE of a difference of two accuracies at p={p:.3f}, n={n_val}: {se_diff * 100:.2f} pp "
               f"(2 SE = {2 * se_diff * 100:.2f} pp)",
               "- 'inside seed noise' above means |Δ best vs D1| ≤ the D1–D6 gap. Two seeds give a rough noise estimate only.", ""]
+    elif d1:
+        st = d6["status"] if d6 else "missing"
+        L += ["## Seed noise", "",
+              f"- **D6 (D1 with seed 2) is not usable: {st}.** It stopped when the Colab runtime quota ran out; Drive kept only "
+              "the epochs listed in its train_log.csv (and last.pt from an earlier epoch). It is not used for any comparison.",
+              f"- Fallback yardstick (approximate; marked * in the table): the Pilot C rerun noise, pilotB_lr2 (seed 1, Colab T4) "
+              f"vs pilotC2_seed2 (seed 2, laptop), 20% subset: |Δ best| = **{pc_noise * 100:.2f} pp**. Different subset size "
+              "and hardware, so it is a rough scale, not a measured noise level for this setup." if pc_noise is not None else
+              "- no fallback noise estimate available",
+              f"- for scale: binomial SE of a difference of two accuracies at p={p:.3f}, n={n_val}: {se_diff * 100:.2f} pp "
+              f"(2 SE = {2 * se_diff * 100:.2f} pp)", ""]
 
     # TTA
     d1dir = pr / "E3_lrw_boundary_official_s1_pilotD1_ref"

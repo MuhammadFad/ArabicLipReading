@@ -111,13 +111,21 @@ class SharedArray:
 # ----------------------------------------------------------------------------- dataset
 class LRWARDataset(Dataset):
     def __init__(self, paths, indices, labels, modality="video", train=False, use_boundary=False,
-                 cache_ram=False, aug=None, eval_crop="center"):
+                 cache_ram=False, aug=None, eval_crop="center", boundary_aug=None):
         self.eval_crop = eval_crop  # eval only: "center" (88x88, default) | "full" (96x96, for TTA crops on the GPU)
         self.cache_root = str(paths["cache_root"])
         self.indices = np.asarray(indices, np.int64)
         self.labels = labels[self.indices]
+        # boundary_aug (train only): {p, p_fixed, jitter_sec, span: [start, end]} - with prob p the clip's boundary is
+        # rebuilt from an approximate span: the fixed mean train span (prob p_fixed) or the true span with start/end
+        # each shifted by U(-jitter, +jitter) s. Same frame-centre rule as the cache (src/data/windowing.py).
+        self.baug = boundary_aug if (train and boundary_aug and boundary_aug.get("p", 0) > 0) else None
+        if self.baug:
+            rows = load_index(paths)
+            self.k0 = np.array([int(rows[i]["k0"]) for i in self.indices])
+            self.times = np.array([(float(rows[i]["start"]), float(rows[i]["end"])) for i in self.indices])
         self.modality, self.train, self.use_boundary = modality, train, use_boundary
-        self.aug = dict(time_mask_max=15, flip=0.5, noise=True) | (aug or {})
+        self.aug = dict(time_mask_max=15, flip=0.5, noise=True, time_shift_max=0) | (aug or {})
         self.boundary = np.load(paths["cache_root"] / "boundary.npy")[self.indices].astype(np.float32)
         self.ram = None
         self._mm = None
@@ -186,9 +194,28 @@ class LRWARDataset(Dataset):
     def __getitem__(self, j):
         x = self.raw(j)
         x = self._video(x) if self.modality == "video" else self._audio(x)
-        out = [torch.from_numpy(x), int(self.labels[j]), int(self.indices[j])]
-        out.append(torch.from_numpy(self.boundary[j]))
-        return tuple(out)
+        b = self.boundary[j]
+        if self.baug is not None and random.random() < self.baug["p"]:
+            if random.random() < self.baug.get("p_fixed", 0.5):
+                s, e = self.baug["span"]
+            else:
+                jt = self.baug.get("jitter_sec", 0.1)
+                s, e = self.times[j] + np.random.uniform(-jt, jt, 2)
+                e = max(e, s + 0.04)  # keep at least one frame
+            t_mid = (self.k0[j] + np.arange(len(b)) + 0.5) / 25.0
+            b = ((t_mid >= s) & (t_mid < e)).astype(np.float32)
+            if b.sum() == 0:
+                b[np.argmin(np.abs(t_mid - 0.5 * (s + e)))] = 1.0
+        m = int(self.aug.get("time_shift_max", 0))
+        if self.train and self.modality == "video" and m > 0:
+            # temporal shift (C28): output frame t shows window frame t - s, s ~ U{-m..m}; edge frames repeated.
+            # The boundary moves with the frames, so it still marks the frames where the word is spoken.
+            s = random.randint(-m, m)
+            if s:
+                idx = np.clip(np.arange(len(x)) - s, 0, len(x) - 1)
+                x, b = np.ascontiguousarray(x[idx]), b[idx]
+        return (torch.from_numpy(x), int(self.labels[j]), int(self.indices[j]),
+                torch.from_numpy(np.ascontiguousarray(b, np.float32)))
 
     def close(self):
         if self.ram is not None:

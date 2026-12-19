@@ -24,6 +24,7 @@ grad_clip: 5.0
 label_smoothing: 0.0
 dropout: 0.2               # DC-TCN dropout (released models: 0.2)
 mixup_alpha: 0.4           # Ma et al. default; 0 = off
+boundary_aug: null          # e.g. {p: 0.5, p_fixed: 0.5, jitter_sec: 0.1}: approximate boundaries on train clips (C27)
 aug:
   time_mask_max: 15        # frames (0.6 s at 25 fps), 1 mask per clip
   flip: 0.5

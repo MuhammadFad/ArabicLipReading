@@ -32,7 +32,9 @@ from src.data.dataset import CROP, MEAN, STD, load_index
 KNOWN = ["E2_lrw_video_official_s1_pilotA", "E3_lrw_boundary_official_s1_pilotA",
          "E3_lrw_boundary_official_s1_pilotB_base", "E3_lrw_boundary_official_s1_pilotB_lr2",
          "E3_lrw_boundary_official_s1_pilotB_boundary_off",
-         "E3_lrw_boundary_official_s1_pilotC1_dropout0.1", "E3_lrw_boundary_official_s2_pilotC2_seed2"]
+         "E3_lrw_boundary_official_s1_pilotC1_dropout0.1", "E3_lrw_boundary_official_s2_pilotC2_seed2",
+         "E3_lrw_boundary_official_s1_pilotC3_baug0.5",
+         "E3_lrw_boundary_official_s1_pilotC4_baug_tshift3", "E3_lrw_boundary_official_s2_pilotC4_baug_tshift3"]
 WINDOWS = ["word_centred", "fixed_centre", "full_clip_centre"]
 
 
@@ -72,6 +74,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--run_dirs", nargs="*")
     ap.add_argument("--ckpt", default="best.pt")
+    ap.add_argument("--merge", action="store_true", help="add to the existing results.csv instead of replacing it")
     a = ap.parse_args()
     from src.train import build_model
     paths = load_paths()
@@ -115,6 +118,11 @@ def main():
                             **{k.replace("|", "__").replace(" ", "_").replace("(", "").replace(")", ""): v for k, v in preds.items()})
         del model
         torch.cuda.empty_cache()
+    old = out_dir / "results.csv"
+    if a.merge and old.exists():  # keep earlier runs' rows, replace the rows of runs evaluated now
+        done = {r["run"] for r in res}
+        prev = [dict(r) for r in csv.DictReader(open(old, newline="")) if r["run"] not in done]
+        res = prev + res
     with open(out_dir / "results.csv", "w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=list(res[0])); w.writeheader(); w.writerows(res)
     save_json(dict(results=res, missing=missing, eval_cache_info=info, ckpt=a.ckpt, split="val", env=env_info()),

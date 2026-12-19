@@ -210,8 +210,19 @@ def train_run(cfg, tag=None, resume=False, overwrite=False, train_idx=None, val_
         cfg = dict(cfg, distill=dict(cfg["distill"], resolved_teacher_logits=str(tp), dummy=dummy_teacher))
 
     dl_kw = dict(num_workers=cfg["num_workers"], persistent_workers=cfg.get("persistent_workers", True))
+    baug = cfg.get("boundary_aug")
+    if baug and baug.get("p", 0) > 0:
+        if not cfg["use_boundary"]:
+            raise SystemExit("boundary_aug needs use_boundary=true")
+        if "span" not in baug:  # mean word span over the official TRAIN rows (never val/test)
+            rows_ = load_index(paths)
+            tr_rows = [r for r in rows_ if r["official_split"] == "train"]
+            baug = dict(baug, span=[float(np.mean([float(r["start"]) for r in tr_rows])),
+                                    float(np.mean([float(r["end"]) for r in tr_rows]))])
+        cfg = dict(cfg, boundary_aug=baug)
+        log(f"boundary augmentation: {baug}")
     ds_tr = LRWARDataset(paths, tr, labels, cfg["modality"], True, cfg["use_boundary"], cfg.get("cache_ram", False),
-                         cfg.get("aug"))
+                         cfg.get("aug"), boundary_aug=baug)
     ds_va = LRWARDataset(paths, va, labels, cfg["modality"], False, cfg["use_boundary"], False)
     dl_tr = make_loader(ds_tr, cfg["batch_size"], True, seed=cfg["seed"], **dl_kw)
     dl_va = make_loader(ds_va, cfg.get("eval_batch_size", 64), False, seed=cfg["seed"], **dl_kw)
