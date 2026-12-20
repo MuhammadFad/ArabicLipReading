@@ -1,0 +1,16 @@
+# E1 (full): random init, no boundary input. Same visual recipe as Pilot D3, all official train clips.
+base: E1.yaml
+split: official
+seed: 1
+epochs: 30
+batch_size: 32
+lr: 6.0e-4
+label_smoothing: 0.1
+dropout: 0.2
+weight_decay: 0.01
+mixup_alpha: 0.4
+eval_every: 1
+select: best
+eval_sets: [val]          # test is scored separately once the comparisons are fixed
+num_workers: 2            # Colab T4
+cache_ram: false          # memmap /content/cache; avoid a 4 GB shared-memory block on the full split
