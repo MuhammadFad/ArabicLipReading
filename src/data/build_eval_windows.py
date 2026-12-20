@@ -1,8 +1,12 @@
 """Timestamp-free evaluation windows for the VAL split (Pilot C, part 2). Does not touch the training cache.
 
-    python -X utf8 -m src.data.build_eval_windows
+    python -X utf8 -m src.data.build_eval_windows                               # official val (default, as before)
+    python -X utf8 -m src.data.build_eval_windows --split official --part test  # for src.eval_test only
+    python -X utf8 -m src.data.build_eval_windows --split speaker --part test
 
-Writes <cache_root>/../cache_eval/ (or paths `eval_cache_root`):
+Default (official val) writes <cache_root>/../cache_eval/ (or paths `eval_cache_root`) exactly as before. Any other
+split/part writes the same files to <cache_eval>/<split>_<part>/, with rows.npy instead of val_rows.npy; the
+assumed span is then the mean start/end over THAT split's train part. Building windows evaluates nothing.
   val_rows.npy                 int64 [N]          cache rows of the official val clips (same order everywhere)
   fixed_centre_frames.npy      uint8 [N,29,96,96] 29-frame 25 fps window centred on the CLIP centre (n_src/fps/2),
                                                   CSV word times ignored for placement
@@ -46,15 +50,35 @@ def src_of(k, fps_src, n_src):
     return np.clip(s, 0, n_src - 1), (s >= 0) & (s < n_src)
 
 
+def window_dir(paths, split="official", part="val"):
+    """Where the eval windows of one split/part live (official val = the original location)."""
+    d = eval_cache_dir(paths)
+    return d if (split, part) == ("official", "val") else d / f"{split}_{part}"
+
+
+def rows_file(split="official", part="val"):
+    return "val_rows.npy" if (split, part) == ("official", "val") else "rows.npy"
+
+
 def main():
+    import argparse
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--split", choices=["official", "speaker"], default="official")
+    ap.add_argument("--part", choices=["val", "test"], default="val")
+    a = ap.parse_args()
     paths = load_paths()
-    out = eval_cache_dir(paths); out.mkdir(parents=True, exist_ok=True)
+    out = window_dir(paths, a.split, a.part); out.mkdir(parents=True, exist_ok=True)
     t0 = time.time()
     with open(paths["cache_root"] / "index.csv", encoding="utf-8-sig") as f:
         rows = list(csv.DictReader(f))
-    tr = [r for r in rows if r["official_split"] == "train"]
+    if a.split == "official":
+        assign = {r["clip"]: r["official_split"] for r in rows}
+    else:
+        with open(paths["splits_root"] / "split_speaker_independent.csv", encoding="utf-8-sig") as f:
+            assign = {r["clip"]: r["split"] for r in csv.DictReader(f)}
+    tr = [r for r in rows if assign[r["clip"]] == "train"]
     span = (float(np.mean([float(r["start"]) for r in tr])), float(np.mean([float(r["end"]) for r in tr])))
-    va = [r for r in rows if r["official_split"] == "val"]
+    va = [r for r in rows if assign[r["clip"]] == a.part]
     N = len(va)
     vrows = np.array([int(r["i"]) for r in va], np.int64)
     cache = np.load(paths["cache_root"] / "frames.npy", mmap_mode="r")
@@ -96,7 +120,7 @@ def main():
         ff[j, :T] = crops[s]; fT[j] = T; n_pad_full += int((~valid).sum())
         B["full_clip_true"][j, :T] = boundary(k, start, end)
         B["full_clip_fixed"][j, :T] = boundary(k, *span)
-    np.save(out / "val_rows.npy", vrows)
+    np.save(out / rows_file(a.split, a.part), vrows)
     np.save(out / "fixed_centre_frames.npy", fc)
     np.save(out / "full_clip_frames.npy", ff)
     np.save(out / "full_clip_T.npy", fT)
@@ -108,7 +132,8 @@ def main():
     off = np.array([(float(r["start"]) + float(r["end"])) / 2 - int(r["n_src_frames"]) / float(r["fps"]) / 2 for r in va])
     cover = lambda w: float(np.mean([B[f"{w}_true"][j].sum() / max(1, ((float(r['end']) - float(r['start'])) * FPS))
                                      for j, r in enumerate(va)]))
-    info = dict(n_val=N, assumed_span_from_train=dict(start=span[0], end=span[1], n_train=len(tr)),
+    info = dict(split=a.split, part=a.part, n_val=N, n=N,
+                assumed_span_from_train=dict(start=span[0], end=span[1], n_train=len(tr)),
                 word_centred_true_equals_training_cache=same,
                 fixed_centre_padded_frames=n_pad_fc, full_clip_padded_frames=n_pad_full,
                 full_clip_T_counts={int(t): int((fT == t).sum()) for t in np.unique(fT)},

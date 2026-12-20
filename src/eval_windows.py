@@ -26,7 +26,7 @@ import numpy as np
 import torch
 
 from src.common import env_info, load_paths, save_json
-from src.data.build_eval_windows import eval_cache_dir
+from src.data.build_eval_windows import rows_file, window_dir
 from src.data.dataset import CROP, MEAN, STD, load_index
 
 KNOWN = ["E2_lrw_video_official_s1_pilotA", "E3_lrw_boundary_official_s1_pilotA",
@@ -38,9 +38,18 @@ KNOWN = ["E2_lrw_video_official_s1_pilotA", "E3_lrw_boundary_official_s1_pilotA"
 WINDOWS = ["word_centred", "fixed_centre", "full_clip_centre"]
 
 
-def load_windows(paths):
-    d = eval_cache_dir(paths)
-    rows = np.load(d / "val_rows.npy")
+def build_eval_model(cfg, paths):
+    """The trained model of a run, without its init weights (best.pt is loaded by the caller)."""
+    if cfg.get("architecture") == "daou_vo_mstcn":  # E_Baseline (Daou et al. VO), built by its own entry point
+        from src.e_baseline import build_model as build_vo
+        return build_vo(cfg).cuda()
+    from src.train import build_model
+    return build_model(cfg, paths, load_init=False).cuda()
+
+
+def load_windows(paths, split="official", part="val"):
+    d = window_dir(paths, split, part)
+    rows = np.load(d / rows_file(split, part))
     fr = np.load(paths["cache_root"] / "frames.npy", mmap_mode="r")
     order = np.argsort(rows)
     wc = np.empty((len(rows),) + fr.shape[1:], np.uint8); wc[order] = fr[rows[order]]
@@ -76,7 +85,6 @@ def main():
     ap.add_argument("--ckpt", default="best.pt")
     ap.add_argument("--merge", action="store_true", help="add to the existing results.csv instead of replacing it")
     a = ap.parse_args()
-    from src.train import build_model
     paths = load_paths()
     pr = paths["runs_root"] / "pilot"
     dirs = [Path(p) for p in a.run_dirs] if a.run_dirs else [pr / k for k in KNOWN]
@@ -93,7 +101,7 @@ def main():
         cfg = meta["config"]
         if cfg["split"] != "official" or cfg["modality"] != "video":
             raise SystemExit(f"{d.name}: expected an official-split video model")
-        model = build_model(cfg, paths, load_init=False).cuda()
+        model = build_eval_model(cfg, paths)
         sd = torch.load(d / a.ckpt, map_location="cpu", weights_only=False)
         model.load_state_dict(sd["model"])
         zb = bool(cfg.get("zero_boundary", False))

@@ -508,3 +508,161 @@ otherwise.
     cost of the *full* plain model has not been measured yet; the 8–10 pp figure is from the 20 % pilots.
 - Read: for the app (no timestamps) this is the model to use: 93.97 % without timestamps for 0.59 pp less with
   them. E3_full stays the benchmark model (the best true-boundary score).
+
+**Timestamp-free evaluation of plain E3_full, seed 1 (laptop, 2026-12-21; val only).**
+- Source: `runs/E3_lrw_boundary_official_s1_full/` (downloaded from Drive into `runs/pilot/`, moved to `runs/`;
+  project commit 85ee2701). `src.eval_windows --merge` on best.pt (epoch 28) → `runs/pilot/timestamp_free/results.csv`,
+  console log `eval_console_full_e3.log`.
+- This also checks the pasted Colab report: summary.json has val top-1 0.96156 at epoch 28, as logged above.
+
+| condition (val top-1) | plain E3_full | E3 + C4 aug full | C4 − plain |
+|---|---|---|---|
+| true boundary, word-centred window | 96.16 (= its own val: sanity check passed) | 95.57 | −0.59 |
+| average span, word-centred window | 86.76 | 94.23 | +7.47 |
+| **full clip + average span (no timestamps)** | **88.20** | **93.97** | **+5.77** |
+| full clip + true boundary | 96.00 | 95.09 | −0.91 |
+| fixed centre + average span | 88.09 | 93.65 | +5.56 |
+| all-zero boundary (best window) | 31.23 | 81.74 | |
+
+- Plain E3 loses 7.96 pp without timestamps (96.16 → 88.20); C4 loses 1.60 pp (95.57 → 93.97).
+- Pilot comparison (20 % subset, 8 epochs): plain E3 77.84 and C4 ~81.0 without timestamps (gap ~3.2 pp). On full
+  data both are much higher and **the C4 advantage is larger (+5.77 pp)**. The pilot direction holds; the pilot
+  under-stated the size.
+- Seed caveat: one seed each. The two true-boundary scores differ by 0.59 pp, on the order of the pilot rerun gap; the
+  no-timestamp gap (5.77 pp) is about ten times that.
+- Decision stands: E3 + C4 for the app, plain E3_full for the benchmark. E2 (no boundary input; window comparison
+  only) is added when it finishes.
+
+**Full E2 result, seed 1 (C30; Colab T4, 0 resumes).**
+- Source: the results zip `runs/E2_lrw_video_official_s1_full/E2_lrw_video_official_s1_full_results.zip` (config,
+  summary, train_log, val outputs; checked against the report in the same folder). That folder holds the report
+  output only; **best.pt is not local yet**. Project commit 3e79e38, TCN 0cc99fab.
+- Settings as planned: LRW video init, no boundary input, lr 6e-4, label smoothing 0.1, mixup 0.4, 14,949 train clips.
+- Val (1,873 clips), best.pt = epoch 29: **top-1 94.18 %**, top-5 99.20 %, macro F1 94.02 %. Final epoch 94.02 %.
+- Curve: 72.82 % after epoch 1, still creeping up at the end (93.65 → 94.18 over epochs 25–29).
+- Time: 89.2 min of logged epochs.
+- Top confusions: article / no-article pairs again (القوات/قوات, المجلس/مجلس, الرئيس/رئيس).
+- **vs E3_full (same recipe + boundary input): 94.18 vs 96.16 = −1.98 pp**, so the true boundary input is worth about
+  2 pp on full data. Pilot A (20 %) had E2 79.07 vs E3 86.12 (−7.05): the boundary gain shrinks a lot with more data.
+- E2 has no boundary input, but its 94.18 % still uses timestamps: the val window is centred on the word.
+  Its no-timestamp score is the full-clip window (`src.eval_windows`), which waits for its best.pt. Pilot A's E2 lost
+  2.94 pp that way (79.07 → 76.13). Until it is measured, E2 vs E3 + C4 without timestamps (93.97 %) is open.
+
+### 2026-12-21 - Timestamp-free evaluation of the full E1, E_Baseline and E2 runs (laptop, val only)
+
+- Files: the user copied `best.pt` + `config.json` for three runs into the project root (`*_con_best` folders).
+  Moved by run id to `runs/E1_random_official_s1_full/`, `runs/E_Baseline_official_s1_full/` (the teammate's Daou et
+  al. VO reproduction) and `runs/E2_lrw_video_official_s1_full/` (next to its report and results zip). Nothing was
+  overwritten. Only checkpoints and configs are local for E1 and E_Baseline (no train_log / summary), so their
+  training curves are not logged here.
+- **Code change (`src/eval_windows.py`):** a model with `architecture: daou_vo_mstcn` is built with
+  `src.e_baseline.build_model` (the teammate's own builder; same 29×88×88 centre-crop input, mean pooling over any T).
+  Why: the shared `build_model` only knows the ResNet + DC-TCN models. Other runs are unchanged. `eval_windows.py` is
+  not in the resume fingerprint, so no run is affected.
+- Run: `src.eval_windows --merge` (console `runs/pilot/timestamp_free/eval_console_full_e1_base_e2.log`).
+  Sanity: each word-centred score equals the val score stored in its best.pt.
+
+**All full runs, seed 1, val top-1 (%):**
+
+| model | epoch | word-centred window (uses timestamps) | fixed centre | **full clip (no timestamps)** |
+|---|---|---|---|---|
+| E_Baseline (Daou VO reproduction, 30 ep) | 27 | 85.26 | 83.29 | 83.40 |
+| E1 (random init) | 30 | 88.57 | 84.09 | 87.29 |
+| E2 (LRW video init) | 29 | 94.18 | 91.46 | 92.10 |
+| E3 (+ true boundary input) | 28 | 96.16 (true boundary) | 88.09 (avg span) | 88.20 (avg span) |
+| E3 + C4 aug | 26 | 95.57 (true boundary) | 93.65 (avg span) | **93.97 (avg span)** |
+
+- With timestamps, the ranking is E3 > E3 + C4 > E2 > E1 > E_Baseline.
+  - LRW init (E1 → E2) +5.61 pp; boundary input (E2 → E3) +1.98 pp.
+  - E1 is +3.31 pp over the baseline reproduction.
+- **Without timestamps, E3 + C4 is best (93.97 %), +1.87 pp over E2 (92.10 %)**, and E2 beats plain E3 (88.20 %).
+  - Plain E3 depends on the true boundary; without it, it falls below the model that never had one.
+  - E2 loses 2.08 pp on the full clip (pilot A: −2.94).
+- One seed per model. The pilot rerun gap (0.59 pp) is the only noise yardstick, so E3 + C4 vs E2 without timestamps
+  (1.87 pp) is likely real but not settled; E3 seed 2 will give the first full-data noise figure.
+- E_Baseline's 85.26 % is val; Daou et al.'s 85.85 % is test (and 2000 epochs in the paper). Not comparable until
+  the test split is scored.
+
+**Full E5 result, seed 1 (C33; Colab T4, 0 resumes).**
+- Source: `runs/E5_lrw_boundary_kd_official_s1_full/` (complete run folder). Report rebuilt locally:
+  `reports/results/E5_lrw_boundary_kd_official_s1_full/E5_full.md`. Project commit 281d9c15; training-code
+  fingerprint identical to E2/E3/E4 full (561a8708…).
+- Teacher: `teacher_revision.json` sha256 e579684f5123… = the E4 file verified locally (C32), best epoch 15. Saved
+  config: alpha 0.5, T 4, label smoothing 0.1 (CE term only), mixup 0.4, lr 6e-4, as planned.
+- Val (1,873 clips), best.pt = epoch 26: **top-1 96.58 %**, top-5 99.36 %, macro F1 96.51 %. Final epoch 95.94 %.
+  Time: 88.0 min of logged epochs.
+- **vs E3_full (identical except KD): +0.42 pp (96.58 vs 96.16)**.
+  - Paired on the same val clips: 24 clips only E5 gets right, 16 only E3 gets right, 48 both miss. Exact McNemar
+    p = 0.27, so **not significant** with one seed each.
+  - The gap is also below the 0.59 pp rerun yardstick.
+  - Curves: E5 ahead at most epochs from 16 on (e.g. 95.52 vs 94.77 at epoch 16), but the final epochs are close
+    (30: 95.94 vs 96.05).
+  - Read: KD possibly helps a little; not shown yet. E3 seed 2 (and an E5 seed 2) would settle it.
+- Top confusion: على/عن (7), then article pairs (الرئيس/رئيس).
+- **Timestamp-free** (`src.eval_windows --merge`; word-centred + true = 96.58, sanity check passed):
+  - full clip + average span **87.56 %**, fixed centre + average span 87.56 %, word-centred + average span 86.55 %;
+  - all-zero boundary 11.7–13.0 %.
+  - Same dependence on the true boundary as plain E3 (88.20 % / 31 %), slightly worse; KD does not make the model
+    usable without timestamps. E3 + C4 (93.97 %) stays the app model.
+- Current best with timestamps: E5 96.58 > E3 96.16 > E3 + C4 95.57 > E2 94.18 > E1 88.57 > E_Baseline 85.26 (val, one
+  seed each; E5 vs E3 not significant).
+
+### 2026-12-21 - Final-evaluation, CV and report tooling (built and smoke-tested only; no training, test not touched)
+
+**C34. `src/eval_test.py` (+ wrapper `scripts/eval_test.py`): final evaluation of best.pt, once per model.**
+- Conditions, named the same for every model:
+  - `with_timestamps`: word-centred window, + true boundary for boundary models;
+  - `avg_span`: same window + the mean train span (boundary models only);
+  - `no_timestamps`: full clip, + average span for boundary models.
+- Writes per run/condition `eval_<part>_best_<condition>/` (metrics incl. date + best.pt sha256, classification
+  report, confusion matrix csv/png, per-word accuracy, confused pairs, predictions), plus
+  `reports/results/final_eval/summary_<part>.csv/.md`.
+- Safety:
+  - `--split` is required, and `--dry_run` is refused unless `--split val`.
+  - Existing results for a run + condition stop the whole call before any model runs, unless `--force`.
+  - Every test evaluation is appended to `runs_root/test_eval_ledger.csv` (date, run, condition, sha256, epoch, top-1,
+    forced). The checkpoint is always the run's own best-on-val best.pt; nothing is selected on test.
+- `--compare A B`: paired exact McNemar + paired bootstrap 95 % CI (10,000 resamples, seed 0) for each top-1 and
+  the difference, per common condition, from the saved predictions (no model run). It stops if the two runs were
+  scored on different clips.
+- Why: the final test numbers must come from one recorded pass with the conditions fixed in advance.
+- Supporting changes (old behaviour unchanged):
+  - `src/data/build_eval_windows.py` gains `--split official|speaker --part val|test`. The default (official val)
+    still writes the original files (rebuilt into a scratch folder: all 10 arrays byte-identical to the existing
+    cache). Other parts go to `cache_eval/<split>_<part>/`, with the average span from THAT split's train part.
+  - `src/eval_windows.py` gains `load_windows(paths, split, part)` and a shared `build_eval_model`.
+- Smoke (`--split val --dry_run`, laptop, the 6 official full runs): every number equals the logged val evaluation
+  (e.g. E3 + C4 95.57 / 94.23 / 93.97). Rerun refused, test dry run refused, no ledger written. Speaker-val windows
+  built (1,818 clips, span 0.3251–0.7800 s); test windows not built.
+- **First val significance results (dry run; val was also used for best-epoch selection, so slightly optimistic):**
+  - E3 + C4 vs E2, no timestamps: +1.87 pp, 95 % CI [+0.75, +2.94], 71 vs 36 discordant clips, McNemar p = 0.0009.
+  - With timestamps: +1.39 pp [+0.59, +2.19], p = 0.0013.
+  - E5 vs E3, with timestamps: +0.43 pp [−0.21, +1.07], p = 0.27 (not significant, as above).
+
+**C35. `src/cv.py` extended (+ `scripts/cv_c4aug.sh`, `colab/CV_c4aug_colab.ipynb`): 5-fold CV of the C4 recipe.**
+- Stratified 5 folds over official train+val (16,822 clips), `configs/E3_c4aug_full.yaml`, 12 epochs/fold (cv.yaml),
+  seed 1. Each fold's last-epoch model is scored on the held-out fold (as before; best-epoch selection on the
+  held-out fold would bias it). Test untouched.
+- New options:
+  - `--fold_ids 0,1` runs a subset of folds. `--folds` already meant K, so its meaning was kept.
+  - `--summarize` aggregates folds from several machines.
+  - A time estimate is printed before training: T4 rate measured from E3_c4aug_full (0.0122 s per clip-epoch),
+    laptop from Pilot C (0.0234). That gives ~36 min/fold and ~3.0 h for 5 folds on a T4, ~5.7 h on the laptop.
+  - When all K folds are in: `cv_summary.csv` (per fold + mean + std) and `cv_plot.png` (per-fold bars with
+    mean ± std; per-fold train/held-out curves, train marked as mixup inputs).
+- The shell script passes `--val_every 1` (held-out curves); this does not affect the scored last epoch.
+- Note: the C4 boundary-aug span is the official-train mean (written in the config). In CV some of those clips are
+  held out; it is one mean start/end pair, so the leak is negligible, but it is noted.
+- Smoke (scratch runs_root, 600-clip subset, 2 folds × 2 epochs): fold 0 and fold 1 run as separate calls, then
+  `--summarize` wrote all outputs.
+
+**C36. `src/report_assets.py` (new; `src/report_plots.py` unchanged): every report table and figure from logged files.**
+- Writes `reports/results/assets/`:
+  - the main model table (val, and test once `eval_test` has run; with timestamps / average span / no timestamps);
+  - the ablation bar chart (Baseline, E1, E2, E3, E3 + C4, E5, E5b when present; val, and test later);
+  - curves for every full and pilot run, with the mixup caption;
+  - confusion matrices, top-20 confused pairs and sorted per-word accuracy;
+  - the pilot hyperparameter table (15 pilot runs found);
+  - the CV table, and the speaker-split table (empty until those runs exist).
+- When a run has only best.pt locally, its val outputs are read from its results zip (E2).
+- Ran on the current runs: 7 main models, 20 curve figures.
