@@ -1,0 +1,33 @@
+# Daou et al. (2025), Table 7, VO. Same 30-epoch budget and cache as E1.
+# The paper uses batch 32 and 2000 epochs. The public fusion config uses batch 10.
+base: base.yaml
+name: E_Baseline
+architecture: daou_vo_mstcn
+modality: video
+init: random
+split: official
+use_boundary: false
+seed: 1
+epochs: 30
+batch_size: 32
+eval_batch_size: 64
+optimizer: adamw
+lr: 3.0e-4
+weight_decay: 0.01
+warmup_epochs: 0
+min_lr_ratio: 0.0         # cosine over the 30 epochs
+grad_clip: 0.0
+dropout: 0.2
+mixup_alpha: 0.4
+label_smoothing: 0.0
+aug:
+  variable_length: true   # train only, on the 29-frame window
+  flip: 0.5
+  time_mask_max: 0
+num_workers: 2            # Colab T4
+persistent_workers: false # seed the loader per epoch, including after a resume
+cache_ram: false
+cudnn_benchmark: false    # variable T
+eval_every: 1
+select: best
+eval_sets: [val]
