@@ -24,6 +24,8 @@ TITLE = dict(
     E3_c4aug="E3 + C4 augmentation • Full training, LRW video+boundary init, boundary input, boundary jitter + time shift",
     E4="E4 • Full audio teacher, LRW audio+boundary init, boundary input",
     E5="E5 • Full training, E3 + audio-to-visual distillation from the E4 teacher",
+    E5b="E5b • Full training, E3 + C4 augmentation + audio-to-visual distillation from the E4 teacher",
+    E2_c28="E2_c28 • Full training, LRW video init, no boundary input, time-shift augmentation (C28)",
 )
 EXP = None
 

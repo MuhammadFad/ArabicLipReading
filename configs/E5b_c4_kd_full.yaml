@@ -1,0 +1,11 @@
+# E5b (full): the E3 + C4 recipe (configs/E3_c4aug_full.yaml) + audio-to-visual KD from the full E4 teacher
+# (configs/E5_full.yaml): alpha 0.5, T 4, label smoothing on the CE term only. Run id E5b_c4_kd_official_s1_full.
+# KD target alignment: teacher logits are one 100-way vector per clip (cache row), from the clip's audio; src.train
+# looks them up by row index (teacher[idx]), so the time-shifted / boundary-augmented video of a clip still gets that
+# clip's own teacher target, and mixup mixes targets with the same lambda as the frames. Nothing is per frame.
+base: E5_full.yaml
+name: E5b_c4_kd
+# span = mean official-TRAIN word start/end (s), written out so src.train does not add it to the saved config
+boundary_aug: {p: 0.5, p_fixed: 0.5, jitter_sec: 0.1, span: [0.3286934948826008, 0.7768956179008629]}
+aug:
+  time_shift_max: 3

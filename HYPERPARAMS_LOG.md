@@ -666,3 +666,54 @@ otherwise.
   - the CV table, and the speaker-split table (empty until those runs exist).
 - When a run has only best.pt locally, its val outputs are read from its results zip (E2).
 - Ran on the current runs: 7 main models, 20 curve figures.
+
+### 2026-12-21 - Full-run setup for E5b (C4 + KD) and E2_c28 (E2 + time shift) (Colab T4; built, not run)
+
+Same setup as the other full runs: official split, seed 1, 30 epochs, bs 32, lr 6e-4, dropout 0.2, wd 0.01, mixup 0.4,
+label smoothing 0.1, channels_last + cudnn_benchmark, best on val (best.pt = weights only), one last.pt overwritten
+each epoch, val only. Run with `colab/E5b_full_colab.ipynb` / `colab/E2_c28_full_colab.ipynb` (one per account).
+
+**C37. E5b = E3 + C4 + distillation (`configs/E5b_c4_kd_full.yaml`, run id `E5b_c4_kd_official_s1_full`).**
+- Config: E5_full (KD alpha 0.5, T 4, label smoothing on the CE term only, teacher
+  `E4_audio_teacher_official_s1_full`) + the C4 augmentations, exactly as in E3_c4aug_full:
+  - boundary_aug p 0.5, p_fixed 0.5, jitter ±0.1 s, span written out;
+  - time_shift_max 3.
+- Why: E3 + C4 is the no-timestamp model and E5's KD gave +0.42 pp with timestamps (not significant). E5b tests
+  whether KD adds to the C4 model, on top of its robustness without timestamps.
+- **KD alignment with the time shift:** no code change is needed.
+  - The teacher logits are one 100-way vector per clip, computed from the clip's audio, indexed by cache row.
+  - `src.train` looks them up by the batch's row indices (`teacher[idx]`, train.py:116).
+  - The time shift and boundary augmentation only change the clip's video frames and boundary vector inside the
+    dataset, so the shifted clip keeps its own teacher target. Mixup mixes the teacher targets with the same
+    lambda and permutation as the frames.
+  - With ±3 frames the word stays in the 29-frame window (word span ~11 frames around frame 14, edges repeated),
+    so the per-clip target is still the right word distribution.
+- **Teacher hash check:** `src.full_check` now refuses to train E5 / E5b unless the teacher file's sha256 starts with
+  e579684f5123 (the verified E4 file). Tested: a file with every logit scaled by 1.0001 was refused (bb15e896e75d…).
+  The real local file passed.
+
+**C38. E2_c28 = E2 + time shift (`configs/E2_c28_full.yaml`, run id `E2_c28_official_s1_full`).**
+- Config: E2_full (LRW video init, no boundary input, no teacher) + aug.time_shift_max 3. No boundary augmentation.
+- Why: E2 is the best model that needs no boundary input (92.10 % val without timestamps). The time shift closed the
+  window-placement gap for the boundary model (C4); this tests whether it does the same for E2.
+
+**Divergence guard (both runs): `src/guarded_train.py`.** It runs `src.train` unchanged, through its log hook.
+- If the best val top-1 after epoch 8 is below 20 % (including epochs logged before a resume), it writes
+  `DIVERGED.txt` and exits 3. The stop happens after that epoch's checkpoints and log row are written.
+- `scripts/full_run.sh` then refuses to restart that run, and nothing else is started.
+- Why a wrapper: `train.py`'s sha256 is part of the resume check, so it is not edited.
+- Only E5b / E2_c28 use it. Tested in a scratch folder:
+  - a near-chance 64-clip run stopped at epoch 8 (last.pt epoch 8, 8 log rows);
+  - `full_run.sh` then exited 3;
+  - a run with an earlier epoch at 25 % was not stopped.
+
+**Other local checks (laptop, scratch runs_root, not results):**
+- `full_check` passes for both. Init: E5b from lrw_resnet18_dctcn_video_boundary (51,883,044 params), E2_c28 from
+  lrw_resnet18_dctcn_video (51,882,532).
+- Both interrupted after epoch 4 and passed the resume check (saved config = config file).
+- E5b's log shows the teacher and the written-out span in use. 26 unit tests pass.
+- After the runs (laptop): report via `full_report`, then:
+  - the window evaluation (`src.eval_windows --merge`);
+  - McNemar on the same val clips (`src.eval_test --split val --dry_run --run_dirs <new run>`, then `--compare`)
+    for E5b vs E3_c4aug and E2_c28 vs E2;
+  - time per epoch, total minutes and peak memory from train_log.csv.

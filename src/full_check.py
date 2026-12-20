@@ -1,4 +1,4 @@
-"""Checks for the full runs E2, E3_c4aug, E4 and E5 (same pattern as src.e1_full_check / src.e3_full_check, whose
+"""Checks for the full runs E2, E3_c4aug, E4, E5, E5b and E2_c28 (same pattern as src.e1_full_check / src.e3_full_check, whose
 cache and resume checks are reused unchanged). The notebook runs the model check; scripts/full_run.sh uses --prepare.
 
     python -X utf8 -m src.full_check --exp E5 --seed 1
@@ -30,7 +30,15 @@ EXPS = {
     "E5": dict(config="configs/E5_full.yaml", tag="full", time_shift=0,
                expect=dict(name="E5_lrw_boundary_kd", init="lrw_boundary", use_boundary=True, boundary_aug=None,
                            **VISUAL)),
+    "E5b": dict(config="configs/E5b_c4_kd_full.yaml", tag="full", time_shift=3, guard=True,
+                expect=dict(name="E5b_c4_kd", init="lrw_boundary", use_boundary=True, boundary_aug=BAUG, **VISUAL)),
+    "E2_c28": dict(config="configs/E2_c28_full.yaml", tag="full", time_shift=3, guard=True,
+                   expect=dict(name="E2_c28", init="lrw_video", use_boundary=False, distill=None, boundary_aug=None,
+                               **VISUAL)),
 }
+KD_EXPS = ("E5", "E5b")
+SPAN_EXPS = ("E3_c4aug", "E5b")
+TEACHER_SHA_PREFIX = "e579684f5123"  # the full E4 teacher's teacher_logits.npy (verified 2026-12-21, C32)
 COMMON = dict(split="official", num_classes=100, epochs=30, select="best", eval_every=1, eval_sets=["val"])
 KD = dict(alpha=0.5, T=4.0, teacher_seed=1)
 
@@ -50,17 +58,17 @@ def check_config(exp, c):
             raise SystemExit(f"STOP: full {exp} needs {k}={v}, got {c.get(k)}")
     if int(c.get("aug", {}).get("time_shift_max", 0)) != EXPS[exp]["time_shift"]:
         raise SystemExit(f"STOP: full {exp} needs aug.time_shift_max={EXPS[exp]['time_shift']}")
-    if exp == "E3_c4aug":  # the written-out span must be the mean official-TRAIN word span (never val/test)
+    if exp in SPAN_EXPS:  # the written-out span must be the mean official-TRAIN word span (never val/test)
         import csv  # plain csv, no torch import (the report imports this after matplotlib)
         with open(load_paths()["cache_root"] / "index.csv", encoding="utf-8-sig") as fh:
             tr = [r for r in csv.DictReader(fh) if r["official_split"] == "train"]
         span = [float(np.mean([float(r["start"]) for r in tr])), float(np.mean([float(r["end"]) for r in tr]))]
         if not np.allclose(span, c["boundary_aug"]["span"], rtol=0, atol=1e-9):
             raise SystemExit(f"STOP: boundary_aug.span {c['boundary_aug']['span']} != train mean span {span}")
-    if exp == "E5":
+    if exp in KD_EXPS:
         d = c.get("distill") or {}
         if any(d.get(k) != v for k, v in KD.items()) or "_full/" not in str(d.get("teacher_logits")):
-            raise SystemExit(f"STOP: full E5 needs distill {KD} and the full E4 teacher, got {d}")
+            raise SystemExit(f"STOP: full {exp} needs distill {KD} and the full E4 teacher, got {d}")
     if (c.get("subset_frac", 1) != 1 or c.get("runs_subdir") or c.get("delete_last_when_done")
             or c.get("delete_checkpoints_when_done")):
         raise SystemExit(f"STOP: full {exp} uses all train rows and keeps both checkpoints under runs/")
@@ -91,6 +99,9 @@ def check_teacher(paths, cfg):
     if info.get("crossfit") or info.get("teacher_run") != f.parent.name:
         raise SystemExit(f"STOP: unexpected teacher info in {f.parent}: {info}")
     sha = hashlib.sha256(open(f, "rb").read()).hexdigest()
+    if not sha.startswith(TEACHER_SHA_PREFIX):
+        raise SystemExit(f"STOP: teacher_logits.npy sha256 {sha[:12]}... does not start with {TEACHER_SHA_PREFIX} "
+                         "(the verified full E4 teacher). Not training.")
     print(f"teacher {info['teacher_run']} (epoch {info['teacher_epoch']}): val top-1 {info['teacher_val_top1']:.4f}, "
           f"top-1 on its own train clips {info['teacher_train_top1']:.4f}; {int(have.sum())} train rows")
     return dict(file=str(f), sha256=sha, teacher_run=info["teacher_run"], teacher_epoch=info["teacher_epoch"])
@@ -116,7 +127,7 @@ def main():
         import csv
         with open(paths["cache_root"] / "index.csv", encoding="utf-8-sig") as fh:
             check_audio(paths, sum(1 for _ in csv.DictReader(fh)))
-    teacher = check_teacher(paths, cfg) if a.exp == "E5" else None
+    teacher = check_teacher(paths, cfg) if a.exp in KD_EXPS else None
     if not torch.cuda.is_available():
         raise SystemExit("STOP: select a GPU runtime")
     d = paths["runs_root"] / run_id(a.exp, a.seed)

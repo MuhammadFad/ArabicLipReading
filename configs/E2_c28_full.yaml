@@ -1,0 +1,8 @@
+# E2_c28 (full): the E2_full recipe (LRW video init, NO boundary input, no teacher) + time-shift augmentation only
+# (C28: cached frames shifted by U{-3..3}, edge frames repeated). No boundary augmentation: there is no boundary
+# input. Why: tests whether the time shift alone makes the no-timestamp (full-clip) input work better for E2.
+# Run id E2_c28_official_s1_full.
+base: E2_full.yaml
+name: E2_c28
+aug:
+  time_shift_max: 3
