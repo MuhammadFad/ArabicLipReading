@@ -459,3 +459,24 @@ otherwise.
   - An E2 run killed while writing its checkpoint (best.pt at epoch 3, last.pt.tmp half written) was refused as
     designed (same check as E1).
 - Reports built for E2, E3_c4aug, E4 and E5 smoke runs; 26 unit tests pass.
+
+**Full E4 result, seed 1 (C32; Colab T4, 0 resumes).**
+- Source: `runs/E4_audio_teacher_official_s1_full/` (downloaded from Drive and moved out of its download wrapper
+  folder). Report rebuilt locally: `reports/results/E4_audio_teacher_official_s1_full/E4_full.md`. Project commit
+  3e79e38 (the pushed full-run setup), TCN 0cc99fab.
+- Val (1,873 clips), best.pt = epoch 15: **top-1 99.63 %** (7 errors), top-5 99.95 %, macro F1 99.62 %.
+  Final epoch (30): 99.41 %.
+- Curve: 95.78 % after epoch 1, ≥ 99.0 % from epoch 6, then flat at 99.04–99.63 %. The best epoch is ahead of the
+  plateau by about 4 clips, so best-on-val picked a lucky epoch more than a better model.
+- Train top-1 (on mixup inputs, as logged) ~80 %.
+- Time: 40.0 min of logged epochs (~80 s/epoch).
+- Remaining confusions are mostly article / no-article pairs (الرئيس / رئيس, المجلس / مجلس).
+- Teacher file `teacher_logits.npy`: targets for exactly the 14,949 train rows, none on val/test (checked locally
+  with `src.full_check`), sha256 e579684f5123….
+  - Top-1 on its own training clips 99.91 % (vs 99.63 % on val): the over-confidence concern in C32 is small,
+    because the teacher is nearly as accurate on unseen clips. Cross-fitting would change little; not needed.
+  - Softness of the targets (computed from the file): mean top probability 0.996 at T 1, 0.163 at T 4. At T 4 the
+    true class averages 0.163 and the rest is spread over the other 99 words, so the KD term mostly carries how the
+    teacher ranks the wrong words.
+- vs the visual models: E3_full seed 1 is 96.16 % val. Audio is the easier modality here, as expected for a teacher.
+- Next: E5 (`colab/E5_full_colab.ipynb`) can run now; it reads this teacher from Drive.
