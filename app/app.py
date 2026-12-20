@@ -10,21 +10,17 @@ from app.components.vocabulary import build_vocabulary
 
 
 def build_app() -> gr.Blocks:
-    """Assemble the four-section interface without importing research or inference code."""
+    """Assemble the four-section interface without importing training dependencies."""
     with gr.Blocks(
         title=f"{config.APP_NAME} · {config.SUBTITLE}",
-        elem_id="shafah-app",
+        fill_width=True,
+        delete_cache=(
+            config.CACHE_CLEANUP_INTERVAL_SECONDS,
+            config.CACHE_FILE_MAX_AGE_SECONDS,
+        ),
     ) as demo:
         with gr.Column(elem_classes="shafah-shell"):
             build_header()
-            gr.Markdown(
-                '<div class="workspace-note">'
-                '<span class="workspace-kicker">RESEARCH WORKSPACE</span>'
-                "<span>Interface foundation · inference services not connected</span>"
-                "</div>",
-                elem_id="workspace-note",
-            )
-
             with gr.Tabs(elem_id="shafah-navigation"):
                 with gr.Tab("Lip Reader", id="lip-reader"):
                     build_lip_reader()
@@ -35,21 +31,19 @@ def build_app() -> gr.Blocks:
                 with gr.Tab("Vocabulary", id="vocabulary"):
                     build_vocabulary()
 
-            gr.Markdown(
-                "Shafah · Arabic Visual Speech Recognition",
-                elem_id="app-footer",
-            )
-
     return demo
 
 
 def main() -> None:
-    """Launch the local development interface without creating a public share link."""
+    """Launch locally without creating a public share link."""
     build_app().launch(
         server_name=config.SERVER_NAME,
         server_port=config.SERVER_PORT,
         share=config.SHARE,
         inbrowser=False,
+        max_file_size=f"{config.MAX_VIDEO_SIZE_MB}mb",
+        footer_links=[],
+        run_history=False,
         css=config.STYLESHEET_PATH.read_text(encoding="utf-8"),
         theme=gr.themes.Base(
             primary_hue="sky",

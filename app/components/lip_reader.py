@@ -1,70 +1,603 @@
-"""Phase 1 layout for the lip-reading workspace."""
+"""Functional video input and development-only Lip Reader interface."""
 import gradio as gr
+
+from app import config
+from app.components import lip_reader_callbacks as callbacks
+
+
+_VIDEO_CHANGE_OUTPUTS = [
+    "video_state",
+    "duration_state",
+    "timing_state",
+    "start_slider",
+    "start_number",
+    "end_slider",
+    "end_number",
+    "duration_readout",
+    "timing_feedback",
+    "prediction_content",
+    "prediction_error",
+    "prediction_state",
+    "timing_source",
+    "manual_timing_group",
+    "predict_button",
+    "remove_video_button",
+    "dataset_annotation",
+]
+
+_TIMING_OUTPUTS = [
+    "manual_timing_group",
+    "start_slider",
+    "start_number",
+    "end_slider",
+    "end_number",
+    "timing_state",
+    "timing_feedback",
+    "prediction_content",
+    "prediction_error",
+    "prediction_state",
+    "predict_button",
+]
 
 
 def build_lip_reader() -> None:
-    """Render disabled input controls and the empty prediction state."""
+    """Render the Lip Reader workflow and wire session-local interactions."""
+    examples = tuple(callbacks.DATASET_EXAMPLES.values())
+    example_choices = [
+        (str(example["display_name"]), str(example["example_id"]))
+        for example in examples
+    ]
+    example_controls_visible = bool(examples)
+    model_choices = [
+        (f"{model_id} · {metadata['display_name']}", model_id)
+        for model_id, metadata in callbacks.MODEL_REGISTRY.items()
+    ]
+
+    video_state = gr.State(None)
+    duration_state = gr.State(None)
+    timing_state = gr.State(None)
+    prediction_state = gr.State(None)
+
     with gr.Row(elem_id="lip-reader-layout", elem_classes="two-column-grid"):
-        with gr.Column(elem_classes="shafah-panel"):
+        with gr.Column(elem_classes="shafah-panel video-input-panel"):
             gr.Markdown("### Video input", elem_classes="panel-heading")
             gr.Markdown(
-                "Choose an input mode. Video upload is unavailable in this development phase.",
+                "Use one supported Arabic word per short clip. Face the camera and "
+                "keep your mouth clearly visible; recordings around 1–3 seconds are recommended.",
                 elem_classes="panel-description",
             )
-            with gr.Row(elem_classes="mode-options"):
-                gr.Button(
-                    "Dataset Demo",
-                    interactive=False,
-                    elem_classes=["mode-option", "mode-option-selected"],
+
+            mode = gr.Radio(
+                choices=[
+                    (callbacks.MODE_CUSTOM, callbacks.MODE_CUSTOM),
+                    (callbacks.MODE_DATASET, callbacks.MODE_DATASET),
+                ],
+                value=callbacks.MODE_CUSTOM,
+                label="Input mode",
+                elem_id="lip-reader-mode",
+                elem_classes="mode-selector",
+            )
+
+            with gr.Group(
+                visible=False,
+                elem_classes="dataset-mode-group",
+            ) as dataset_mode_group:
+                if example_controls_visible:
+                    gr.Markdown(
+                        "Select an approved example with its annotated word interval.",
+                        elem_classes="panel-description",
+                    )
+                else:
+                    gr.HTML(
+                        '<div class="unavailable-state" role="status">'
+                        "<strong>No dataset examples configured</strong>"
+                        "<span>Approved example videos and annotations will appear here "
+                        "when they are available.</span></div>",
+                        elem_id="dataset-unavailable-state",
+                    )
+                dataset_example = gr.Dropdown(
+                    choices=example_choices,
+                    value=None,
+                    label="Curated example",
+                    interactive=example_controls_visible,
+                    visible=example_controls_visible,
+                    elem_id="dataset-example-selector",
                 )
-                gr.Button(
-                    "Custom Recording",
-                    interactive=False,
-                    elem_classes="mode-option",
+                dataset_annotation = gr.HTML(
+                    value="",
+                    visible=example_controls_visible,
+                    elem_id="dataset-annotation",
                 )
-            gr.Video(
-                label="Video clip · unavailable in Phase 1",
-                sources=["upload"],
-                interactive=False,
-                elem_id="lip-reader-video",
+                dataset_video = gr.Video(
+                    value=None,
+                    sources=[],
+                    label="Dataset example preview",
+                    interactive=False,
+                    visible=example_controls_visible,
+                    height=260,
+                    elem_id="dataset-video-preview",
+                )
+
+            with gr.Group(elem_classes="custom-mode-group") as custom_mode_group:
+                custom_video = gr.Video(
+                    value=None,
+                    sources=["upload", "webcam"],
+                    label="Drop a video here or record with webcam",
+                    interactive=True,
+                    height=290,
+                    elem_id="custom-video-input",
+                )
+                gr.Markdown(
+                    f"MP4, MOV, or WebM · up to {config.MAX_VIDEO_SIZE_MB} MB and "
+                    f"{config.MAX_VIDEO_DURATION_SECONDS:g} seconds. "
+                    "Audio, if present, is not used by the development mock; "
+                    "the video is not trimmed or modified.",
+                    elem_classes="input-guidance",
+                )
+                with gr.Row(elem_classes="video-actions"):
+                    remove_video_button = gr.Button(
+                        "Remove video",
+                        interactive=False,
+                        elem_id="remove-video-button",
+                        elem_classes="secondary-action",
+                    )
+
+            gr.Markdown("### Model", elem_classes="subsection-heading")
+            model_selector = gr.Dropdown(
+                choices=model_choices,
+                value="E2",
+                label="Visual model",
+                interactive=True,
+                elem_id="lip-reader-model",
             )
-            gr.Markdown(
-                "Inference controls will be connected in a later phase.",
-                elem_classes="availability-note",
+            model_summary = gr.Markdown(
+                callbacks.model_description("E2"),
+                elem_id="lip-reader-model-summary",
+                elem_classes="model-summary",
             )
-            gr.Button(
-                "Run lip reading",
-                variant="primary",
-                interactive=False,
-                elem_id="run-inference-button",
-            )
+            if config.SIMULATED_INFERENCE_ENABLED:
+                gr.HTML(
+                    '<div class="simulation-availability" role="note">'
+                    "<strong>Development simulation enabled</strong>"
+                    "<span>No Arabic-trained checkpoint is verified. Results are "
+                    "illustrative and are not derived from video content.</span></div>",
+                    elem_id="simulation-availability",
+                )
+            else:
+                gr.HTML(
+                    '<div class="unavailable-state" role="status">'
+                    "<strong>Inference unavailable</strong>"
+                    "<span>Simulation is disabled and no real Arabic inference service "
+                    "or checkpoint is connected.</span></div>",
+                    elem_id="simulation-availability",
+                )
+
+            with gr.Accordion(
+                "Word timing · advanced settings",
+                open=False,
+                elem_id="word-timing-accordion",
+            ):
+                timing_source = gr.Radio(
+                    choices=[
+                        ("Automatic", "Automatic"),
+                        ("Manual", "Manual"),
+                    ],
+                    value="Automatic",
+                    label="Timing source",
+                    elem_id="timing-source",
+                )
+                duration_readout = gr.HTML(
+                    '<span class="duration-readout">Video duration: —</span>',
+                    elem_id="video-duration-readout",
+                )
+                with gr.Group(
+                    visible=False,
+                    elem_classes="manual-timing-group",
+                ) as manual_timing_group:
+                    with gr.Row(elem_classes="timing-control-row"):
+                        with gr.Column(elem_classes="timing-control"):
+                            start_slider = gr.Slider(
+                                minimum=0,
+                                maximum=config.MAX_VIDEO_DURATION_SECONDS,
+                                value=0,
+                                step=0.01,
+                                precision=3,
+                                label="Word start",
+                                interactive=False,
+                                elem_id="word-start-slider",
+                            )
+                            start_number = gr.Number(
+                                value=0,
+                                minimum=0,
+                                maximum=config.MAX_VIDEO_DURATION_SECONDS,
+                                step=0.01,
+                                precision=3,
+                                label="Start time (s)",
+                                interactive=False,
+                                elem_id="word-start-number",
+                            )
+                        with gr.Column(elem_classes="timing-control"):
+                            end_slider = gr.Slider(
+                                minimum=0,
+                                maximum=config.MAX_VIDEO_DURATION_SECONDS,
+                                value=0,
+                                step=0.01,
+                                precision=3,
+                                label="Word end",
+                                interactive=False,
+                                elem_id="word-end-slider",
+                            )
+                            end_number = gr.Number(
+                                value=0,
+                                minimum=0,
+                                maximum=config.MAX_VIDEO_DURATION_SECONDS,
+                                step=0.01,
+                                precision=3,
+                                label="End time (s)",
+                                interactive=False,
+                                elem_id="word-end-number",
+                            )
+                    gr.Markdown(
+                        "The selected interval is timing metadata only; the uploaded video "
+                        "is not trimmed, overwritten, or modified.",
+                        elem_classes="timing-caption",
+                    )
+                timing_feedback = gr.HTML(
+                    callbacks._timing_feedback_html(None, None),
+                    elem_id="timing-feedback",
+                )
+
+            with gr.Row(elem_classes="primary-actions"):
+                predict_button = gr.Button(
+                    "Predict Word",
+                    variant="primary",
+                    interactive=False,
+                    elem_id="predict-word-button",
+                )
+                reset_button = gr.Button(
+                    "Reset",
+                    interactive=True,
+                    elem_id="reset-lip-reader-button",
+                    elem_classes="secondary-action",
+                )
 
         with gr.Column(elem_classes="shafah-panel prediction-panel"):
             gr.Markdown("### Prediction", elem_classes="panel-heading")
-            gr.Markdown(
-                "Word-level output from the selected visual speech model.",
-                elem_classes="panel-description",
+            prediction_content = gr.HTML(
+                callbacks.empty_prediction_html(),
+                elem_id="prediction-content",
             )
-            gr.HTML(
-                """
-                <div class="empty-state" role="status" aria-live="polite">
-                  <div class="empty-state-icon" aria-hidden="true">
-                    <svg viewBox="0 0 40 40">
-                      <path d="M8 9h24a3 3 0 0 1 3 3v15a3 3 0 0 1-3 3H18l-7 5v-5H8a3 3 0 0 1-3-3V12a3 3 0 0 1 3-3Z"
-                            fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
-                      <path d="M13 20c2.4-2.8 4.7-4.2 7-4.2s4.6 1.4 7 4.2c-2.4 2.8-4.7 4.2-7 4.2s-4.6-1.4-7-4.2Z"
-                            fill="none" stroke="currentColor" stroke-width="1.7"/>
-                    </svg>
-                  </div>
-                  <h4>No prediction yet</h4>
-                  <p>Prediction output will appear here when inference is available.</p>
-                </div>
-                """,
-                elem_id="prediction-empty-state",
+            prediction_error = gr.HTML(
+                value="",
+                elem_id="prediction-error",
             )
-            gr.Markdown(
-                '<div class="arabic-preview" lang="ar" dir="rtl">'
-                "<span>مساحة عرض الكلمة العربية</span>"
-                "</div>",
-                elem_id="arabic-prediction-preview",
-            )
+
+    predict_event = predict_button.click(
+        fn=callbacks.predict_word,
+        inputs=[
+            mode,
+            custom_video,
+            dataset_video,
+            model_selector,
+            timing_state,
+            video_state,
+        ],
+        outputs=[
+            prediction_content,
+            prediction_error,
+            prediction_state,
+            predict_button,
+        ],
+        queue=True,
+        trigger_mode="once",
+        concurrency_limit=1,
+        show_progress="hidden",
+    )
+
+    mode.input(
+        fn=callbacks.change_input_mode,
+        inputs=[mode],
+        outputs=[
+            dataset_mode_group,
+            custom_mode_group,
+            dataset_example,
+            dataset_video,
+            custom_video,
+            video_state,
+            duration_state,
+            timing_state,
+            timing_source,
+            manual_timing_group,
+            start_slider,
+            start_number,
+            end_slider,
+            end_number,
+            duration_readout,
+            timing_feedback,
+            prediction_content,
+            prediction_error,
+            prediction_state,
+            predict_button,
+            remove_video_button,
+            dataset_annotation,
+        ],
+        cancels=[predict_event],
+        show_progress="hidden",
+    )
+
+    custom_video.input(
+        fn=callbacks.handle_custom_video_change,
+        inputs=[custom_video, model_selector],
+        outputs=[
+            video_state,
+            duration_state,
+            timing_state,
+            start_slider,
+            start_number,
+            end_slider,
+            end_number,
+            duration_readout,
+            timing_feedback,
+            prediction_content,
+            prediction_error,
+            prediction_state,
+            timing_source,
+            manual_timing_group,
+            predict_button,
+            remove_video_button,
+            dataset_annotation,
+        ],
+        cancels=[predict_event],
+        show_progress="hidden",
+    )
+
+    dataset_example.input(
+        fn=callbacks.handle_dataset_selection,
+        inputs=[dataset_example, model_selector],
+        outputs=[
+            dataset_video,
+            video_state,
+            duration_state,
+            timing_state,
+            start_slider,
+            start_number,
+            end_slider,
+            end_number,
+            duration_readout,
+            timing_feedback,
+            prediction_content,
+            prediction_error,
+            prediction_state,
+            timing_source,
+            manual_timing_group,
+            predict_button,
+            remove_video_button,
+            dataset_annotation,
+        ],
+        cancels=[predict_event],
+        show_progress="hidden",
+    )
+
+    model_selector.input(
+        fn=callbacks.change_model,
+        inputs=[
+            model_selector,
+            mode,
+            custom_video,
+            dataset_video,
+            timing_state,
+            video_state,
+        ],
+        outputs=[
+            model_summary,
+            prediction_content,
+            prediction_error,
+            prediction_state,
+            predict_button,
+        ],
+        cancels=[predict_event],
+        show_progress="hidden",
+    )
+
+    timing_source.input(
+        fn=callbacks.change_timing_source,
+        inputs=[
+            timing_source,
+            duration_state,
+            video_state,
+            timing_state,
+            mode,
+            custom_video,
+            dataset_video,
+            model_selector,
+        ],
+        outputs=[
+            manual_timing_group,
+            start_slider,
+            start_number,
+            end_slider,
+            end_number,
+            timing_state,
+            timing_feedback,
+            prediction_content,
+            prediction_error,
+            prediction_state,
+            predict_button,
+        ],
+        cancels=[predict_event],
+        show_progress="hidden",
+    )
+
+    timing_inputs = [
+        start_slider,
+        end_slider,
+        duration_state,
+        video_state,
+        mode,
+        custom_video,
+        dataset_video,
+        model_selector,
+    ]
+    start_slider.input(
+        fn=callbacks.change_manual_start,
+        inputs=timing_inputs,
+        outputs=[
+            manual_timing_group,
+            start_slider,
+            start_number,
+            end_slider,
+            end_number,
+            timing_state,
+            timing_feedback,
+            prediction_content,
+            prediction_error,
+            prediction_state,
+            predict_button,
+        ],
+        cancels=[predict_event],
+        show_progress="hidden",
+    )
+    start_number.input(
+        fn=callbacks.change_manual_start,
+        inputs=[
+            start_number,
+            end_slider,
+            duration_state,
+            video_state,
+            mode,
+            custom_video,
+            dataset_video,
+            model_selector,
+        ],
+        outputs=[
+            manual_timing_group,
+            start_slider,
+            start_number,
+            end_slider,
+            end_number,
+            timing_state,
+            timing_feedback,
+            prediction_content,
+            prediction_error,
+            prediction_state,
+            predict_button,
+        ],
+        cancels=[predict_event],
+        show_progress="hidden",
+    )
+    end_slider.input(
+        fn=callbacks.change_manual_end,
+        inputs=[
+            start_slider,
+            end_slider,
+            duration_state,
+            video_state,
+            mode,
+            custom_video,
+            dataset_video,
+            model_selector,
+        ],
+        outputs=[
+            manual_timing_group,
+            start_slider,
+            start_number,
+            end_slider,
+            end_number,
+            timing_state,
+            timing_feedback,
+            prediction_content,
+            prediction_error,
+            prediction_state,
+            predict_button,
+        ],
+        cancels=[predict_event],
+        show_progress="hidden",
+    )
+    end_number.input(
+        fn=callbacks.change_manual_end,
+        inputs=[
+            start_slider,
+            end_number,
+            duration_state,
+            video_state,
+            mode,
+            custom_video,
+            dataset_video,
+            model_selector,
+        ],
+        outputs=[
+            manual_timing_group,
+            start_slider,
+            start_number,
+            end_slider,
+            end_number,
+            timing_state,
+            timing_feedback,
+            prediction_content,
+            prediction_error,
+            prediction_state,
+            predict_button,
+        ],
+        cancels=[predict_event],
+        show_progress="hidden",
+    )
+
+    remove_video_button.click(
+        fn=callbacks.remove_custom_video,
+        inputs=[model_selector],
+        outputs=[
+            custom_video,
+            video_state,
+            duration_state,
+            timing_state,
+            start_slider,
+            start_number,
+            end_slider,
+            end_number,
+            duration_readout,
+            timing_feedback,
+            prediction_content,
+            prediction_error,
+            prediction_state,
+            timing_source,
+            manual_timing_group,
+            predict_button,
+            remove_video_button,
+            dataset_annotation,
+        ],
+        cancels=[predict_event],
+        show_progress="hidden",
+    )
+
+    reset_button.click(
+        fn=callbacks.reset_lip_reader,
+        outputs=[
+            mode,
+            dataset_example,
+            dataset_mode_group,
+            custom_mode_group,
+            dataset_video,
+            custom_video,
+            model_selector,
+            model_summary,
+            timing_source,
+            manual_timing_group,
+            video_state,
+            duration_state,
+            timing_state,
+            prediction_state,
+            start_slider,
+            start_number,
+            end_slider,
+            end_number,
+            duration_readout,
+            timing_feedback,
+            prediction_content,
+            prediction_error,
+            predict_button,
+            remove_video_button,
+            dataset_annotation,
+        ],
+        cancels=[predict_event],
+        show_progress="hidden",
+    )

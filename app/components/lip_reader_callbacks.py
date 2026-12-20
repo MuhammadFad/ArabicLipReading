@@ -1,0 +1,857 @@
+"""Session-scoped Lip Reader callbacks and prediction-state rendering."""
+import html
+import math
+from pathlib import Path
+from typing import Any
+
+import gradio as gr
+
+from app import config
+from app.services.mock_inference import (
+    MockInferenceUnavailable,
+    MockPrediction,
+    run_mock_inference,
+)
+from app.services.model_registry import load_model_registry
+from app.services.video import (
+    VideoValidationError,
+    center_interval,
+    inspect_video,
+    resolve_video_path,
+    validate_interval,
+)
+
+MODE_CUSTOM = "Custom Recording"
+MODE_DATASET = "Dataset Demo"
+SOURCE_LABELS = {
+    "Annotated": "annotated",
+    "Automatic": "automatic",
+    "Manual": "manual",
+}
+
+MODEL_REGISTRY = load_model_registry(config.MODEL_REGISTRY_PATH)
+DATASET_EXAMPLES = {
+    str(example["example_id"]): example for example in config.DATASET_EXAMPLES
+}
+
+
+def empty_prediction_html() -> str:
+    """Return the neutral result state shown before a request or after invalidation."""
+    return """
+    <section class="prediction-state empty-prediction" aria-live="polite">
+      <div class="state-mark" aria-hidden="true">
+        <svg viewBox="0 0 40 40">
+          <path d="M8 9h24a3 3 0 0 1 3 3v15a3 3 0 0 1-3 3H18l-7 5v-5H8a3 3 0 0 1-3-3V12a3 3 0 0 1 3-3Z"
+                fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
+          <path d="M13 20c2.4-2.8 4.7-4.2 7-4.2s4.6 1.4 7 4.2c-2.4 2.8-4.7 4.2-7 4.2s-4.6-1.4-7-4.2Z"
+                fill="none" stroke="currentColor" stroke-width="1.7"/>
+        </svg>
+      </div>
+      <h3>No prediction yet</h3>
+      <p>Choose a video and timing interval, then select Predict Word.</p>
+    </section>
+    """
+
+
+def _error_html(message: str, *, title: str = "Unable to continue") -> str:
+    return (
+        '<div class="reader-alert reader-alert-error" role="alert">'
+        f"<strong>{html.escape(title)}</strong>"
+        f"<span>{html.escape(message)}</span>"
+        "</div>"
+    )
+
+
+def _notice_html(message: str, *, class_name: str = "reader-notice") -> str:
+    return (
+        f'<div class="{class_name}" role="status">{html.escape(message)}</div>'
+    )
+
+
+def _duration_html(duration: float | None) -> str:
+    if duration is None:
+        return '<span class="duration-readout">Video duration: —</span>'
+    return (
+        '<span class="duration-readout">Video duration: '
+        f'<strong>{duration:.3f} s</strong></span>'
+    )
+
+
+def _timing_feedback_html(
+    interval: tuple[float, float] | None,
+    source: str | None,
+    *,
+    message: str | None = None,
+) -> str:
+    if message:
+        return _error_html(message, title="Word timing")
+    if interval is None or source is None:
+        return _notice_html(
+            "Load a valid video to configure word timing.",
+            class_name="timing-feedback",
+        )
+    start_time, end_time = interval
+    labels = {
+        "annotated": "Annotated interval",
+        "automatic": "Provisional centre estimate · not speech activity detection",
+        "manual": "Manual interval · metadata only; the video is unchanged",
+    }
+    return (
+        '<div class="timing-feedback" role="status">'
+        f"<span>{html.escape(labels[source])}</span>"
+        '<span class="timing-values" dir="ltr">'
+        f"{start_time:.3f} s — {end_time:.3f} s</span>"
+        "</div>"
+    )
+
+
+def model_description(model_id: str) -> str:
+    """Build the model selector note from the validated metadata registry."""
+    model = MODEL_REGISTRY.get(model_id)
+    if model is None:
+        return "Select a model."
+    boundary = "required" if model["requires_boundary_input"] else "not required"
+    availability = (
+        "Arabic checkpoint verified"
+        if model["real_inference_available"]
+        else "No Arabic-trained checkpoint verified"
+    )
+    simulation = (
+        "Selectable for illustrative simulation"
+        if model["selectable_for_mock"]
+        else "Not selectable for simulation"
+    )
+    return (
+        f"**{model['display_name']}**  \n"
+        f"{model['short_description']}  \n"
+        f"Architecture: {model['architecture']}  \n"
+        f"Boundary input: {boundary} · {availability} · {simulation}"
+    )
+
+
+def _interval_updates(
+    duration: float | None,
+    interval: tuple[float, float] | None,
+) -> tuple[Any, Any, Any, Any]:
+    maximum = duration if duration and duration > 0 else config.MAX_VIDEO_DURATION_SECONDS
+    enabled = duration is not None and interval is not None
+    start_time, end_time = interval if interval is not None else (0.0, 0.0)
+    step = max(min(maximum / 100, 0.01), 0.001)
+    return (
+        gr.update(
+            minimum=0,
+            maximum=maximum,
+            step=step,
+            value=start_time,
+            interactive=enabled,
+        ),
+        gr.update(
+            minimum=0,
+            maximum=maximum,
+            step=step,
+            value=start_time,
+            interactive=enabled,
+        ),
+        gr.update(
+            minimum=0,
+            maximum=maximum,
+            step=step,
+            value=end_time,
+            interactive=enabled,
+        ),
+        gr.update(
+            minimum=0,
+            maximum=maximum,
+            step=step,
+            value=end_time,
+            interactive=enabled,
+        ),
+    )
+
+
+def _can_predict(
+    mode: str,
+    custom_video: object,
+    dataset_video: object,
+    model_id: str,
+    timing: dict[str, object] | None,
+    video_state: dict[str, object] | None,
+) -> bool:
+    if not config.SIMULATED_INFERENCE_ENABLED or not timing or not video_state:
+        return False
+    if model_id not in MODEL_REGISTRY:
+        return False
+    expected_mode = MODE_CUSTOM if mode == MODE_CUSTOM else MODE_DATASET
+    if video_state.get("mode") != expected_mode:
+        return False
+    active_video = custom_video if expected_mode == MODE_CUSTOM else dataset_video
+    active_path = resolve_video_path(active_video)
+    registered_path = video_state.get("path")
+    if not active_path or not isinstance(registered_path, str):
+        return False
+    try:
+        if Path(active_path).resolve() != Path(registered_path).resolve():
+            return False
+        if not Path(active_path).is_file():
+            return False
+        duration = float(video_state["duration_seconds"])
+        validate_interval(
+            float(timing["start_time"]),
+            float(timing["end_time"]),
+            duration,
+        )
+    except (OSError, KeyError, TypeError, ValueError):
+        return False
+    return timing.get("timing_source") in {"annotated", "automatic", "manual"}
+
+
+def handle_custom_video_change(
+    video_reference: object,
+    model_id: str,
+) -> tuple[Any, ...]:
+    """Validate a newly uploaded/recorded video and initialize provisional timing."""
+    path = resolve_video_path(video_reference)
+    if not path:
+        return _video_change_outputs(None, model_id, None)
+    try:
+        metadata = inspect_video(
+            path,
+            max_size_bytes=config.MAX_VIDEO_SIZE_BYTES,
+            max_duration_seconds=config.MAX_VIDEO_DURATION_SECONDS,
+        )
+    except VideoValidationError as exc:
+        return _video_change_outputs(
+            None,
+            model_id,
+            None,
+            error=str(exc),
+            can_remove=True,
+        )
+
+    start_time, end_time = center_interval(metadata["duration_seconds"])
+    timing = {
+        "start_time": start_time,
+        "end_time": end_time,
+        "timing_source": "automatic",
+    }
+    video_state = {
+        "path": metadata["path"],
+        "duration_seconds": metadata["duration_seconds"],
+        "mode": MODE_CUSTOM,
+        "container": metadata["container"],
+        "video_codec": metadata["video_codec"],
+    }
+    return _video_change_outputs(
+        video_state,
+        model_id,
+        timing,
+        duration=metadata["duration_seconds"],
+        interval=(start_time, end_time),
+        remove=True,
+    )
+
+
+def handle_dataset_selection(
+    example_id: str | None,
+    model_id: str,
+) -> tuple[Any, ...]:
+    """Load only preconfigured approved examples and their annotated word intervals."""
+    if not example_id:
+        return (None, *_video_change_outputs(None, model_id, None))
+    example = DATASET_EXAMPLES.get(example_id)
+    if example is None:
+        return (
+            None,
+            *_video_change_outputs(
+                None,
+                model_id,
+                None,
+                error="This dataset example is not configured.",
+            ),
+        )
+
+    required = (
+        "video_path",
+        "display_name",
+        "arabic_ground_truth",
+        "word_start_time",
+        "word_end_time",
+    )
+    if any(key not in example for key in required):
+        raise ValueError(f"Dataset example {example_id} is missing required metadata.")
+    configured_path = Path(str(example["video_path"])).expanduser()
+    path = (
+        configured_path
+        if configured_path.is_absolute()
+        else config.REPOSITORY_DIR / configured_path
+    )
+    try:
+        metadata = inspect_video(
+            path,
+            max_size_bytes=config.MAX_VIDEO_SIZE_BYTES,
+            max_duration_seconds=config.MAX_VIDEO_DURATION_SECONDS,
+        )
+        start_time = float(example["word_start_time"])
+        end_time = float(example["word_end_time"])
+        validate_interval(start_time, end_time, metadata["duration_seconds"])
+    except (VideoValidationError, TypeError, ValueError) as exc:
+        return (
+            None,
+            *_video_change_outputs(
+                None,
+                model_id,
+                None,
+                error=f"Configured example could not be used: {exc}",
+            ),
+        )
+
+    timing = {
+        "start_time": start_time,
+        "end_time": end_time,
+        "timing_source": "annotated",
+    }
+    video_state = {
+        "path": metadata["path"],
+        "duration_seconds": metadata["duration_seconds"],
+        "mode": MODE_DATASET,
+        "start_time": start_time,
+        "end_time": end_time,
+        "container": metadata["container"],
+        "video_codec": metadata["video_codec"],
+        "example_id": example_id,
+        "display_name": str(example["display_name"]),
+        "arabic_ground_truth": str(example["arabic_ground_truth"]),
+    }
+    annotation = (
+        '<div class="dataset-annotation" role="status">'
+        f"<span>{html.escape(str(example['display_name']))}</span>"
+        '<span lang="ar" dir="rtl">'
+        f"{html.escape(str(example['arabic_ground_truth']))}</span>"
+        '<span class="timing-values" dir="ltr">'
+        f"{start_time:.3f} s — {end_time:.3f} s</span>"
+        "</div>"
+    )
+    return (
+        metadata["path"],
+        *_video_change_outputs(
+            video_state,
+            model_id,
+            timing,
+            duration=metadata["duration_seconds"],
+            interval=(start_time, end_time),
+            source="annotated",
+            mode=MODE_DATASET,
+            remove=False,
+            annotation=annotation,
+        ),
+    )
+
+
+def _video_change_outputs(
+    video_state: dict[str, object] | None,
+    model_id: str,
+    timing: dict[str, object] | None,
+    *,
+    duration: float | None = None,
+    interval: tuple[float, float] | None = None,
+    source: str = "automatic",
+    mode: str = MODE_CUSTOM,
+    error: str | None = None,
+    remove: bool = False,
+    can_remove: bool = False,
+    annotation: str = "",
+) -> tuple[Any, ...]:
+    return (
+        video_state,
+        duration,
+        timing,
+        *_interval_updates(duration, interval),
+        _duration_html(duration),
+        _timing_feedback_html(interval, source if interval else None),
+        empty_prediction_html(),
+        _error_html(error, title="Video validation") if error else "",
+        None,
+        gr.update(
+            value="Annotated" if mode == MODE_DATASET else "Automatic",
+        ),
+        gr.update(visible=False),
+        gr.update(
+            interactive=_can_predict(
+                mode,
+                video_state["path"] if video_state and mode == MODE_CUSTOM else None,
+                video_state["path"] if video_state and mode == MODE_DATASET else None,
+                model_id,
+                timing,
+                video_state,
+            )
+        ),
+        gr.update(interactive=remove or can_remove),
+        annotation,
+    )
+
+
+def change_input_mode(mode: str) -> tuple[Any, ...]:
+    """Switch modes, clear old inputs, and invalidate all session prediction state."""
+    is_dataset = mode == MODE_DATASET
+    choices = (
+        [("Annotated", "Annotated"), ("Automatic", "Automatic"), ("Manual", "Manual")]
+        if is_dataset
+        else [("Automatic", "Automatic"), ("Manual", "Manual")]
+    )
+    return (
+        gr.update(visible=is_dataset),
+        gr.update(visible=not is_dataset),
+        gr.update(value=None),
+        None,
+        None,
+        None,
+        None,
+        None,
+        gr.update(choices=choices, value="Annotated" if is_dataset else "Automatic"),
+        gr.update(visible=False),
+        *_interval_updates(None, None),
+        _duration_html(None),
+        _timing_feedback_html(None, None),
+        empty_prediction_html(),
+        "",
+        None,
+        gr.update(interactive=False),
+        gr.update(interactive=False),
+        "",
+    )
+
+
+def change_model(
+    model_id: str,
+    mode: str,
+    custom_video: object,
+    dataset_video: object,
+    timing: dict[str, object] | None,
+    video_state: dict[str, object] | None,
+) -> tuple[Any, ...]:
+    """Update model information and discard results tied to the previous selection."""
+    return (
+        model_description(model_id),
+        empty_prediction_html(),
+        "",
+        None,
+        gr.update(
+            interactive=_can_predict(
+                mode,
+                custom_video,
+                dataset_video,
+                model_id,
+                timing,
+                video_state,
+            )
+        ),
+    )
+
+
+def change_timing_source(
+    source_label: str,
+    duration: float | None,
+    video_state: dict[str, object] | None,
+    current_timing: dict[str, object] | None,
+    mode: str,
+    custom_video: object,
+    dataset_video: object,
+    model_id: str,
+) -> tuple[Any, ...]:
+    """Apply annotated, provisional automatic, or manual timing metadata."""
+    visible_manual = source_label == "Manual"
+    source = SOURCE_LABELS.get(source_label)
+    interval = None
+    timing = None
+    error = None
+
+    if duration is not None:
+        if source == "automatic":
+            interval = center_interval(float(duration))
+        elif source == "annotated" and video_state:
+            try:
+                interval = (
+                    float(video_state["start_time"]),
+                    float(video_state["end_time"]),
+                )
+                validate_interval(interval[0], interval[1], float(duration))
+            except (KeyError, TypeError, ValueError) as exc:
+                error = f"Annotated timing is unavailable: {exc}"
+                interval = None
+        elif source == "manual":
+            if current_timing and current_timing.get("timing_source") in {
+                "annotated",
+                "automatic",
+                "manual",
+            }:
+                interval = (
+                    float(current_timing["start_time"]),
+                    float(current_timing["end_time"]),
+                )
+            else:
+                interval = center_interval(float(duration))
+            try:
+                validate_interval(*interval, float(duration))
+            except VideoValidationError:
+                interval = center_interval(float(duration))
+        if interval is not None and source:
+            timing = {
+                "start_time": interval[0],
+                "end_time": interval[1],
+                "timing_source": source,
+            }
+
+    return (
+        gr.update(visible=visible_manual),
+        *_interval_updates(duration, interval),
+        timing,
+        _timing_feedback_html(interval, source, message=error),
+        empty_prediction_html(),
+        _error_html(error, title="Word timing") if error else "",
+        None,
+        gr.update(
+            interactive=_can_predict(
+                mode,
+                custom_video,
+                dataset_video,
+                model_id,
+                timing,
+                video_state,
+            )
+        ),
+    )
+
+
+def change_manual_start(
+    start_value: float | None,
+    end_value: float | None,
+    duration: float | None,
+    video_state: dict[str, object] | None,
+    mode: str,
+    custom_video: object,
+    dataset_video: object,
+    model_id: str,
+) -> tuple[Any, ...]:
+    return _manual_timing_outputs(
+        start_value,
+        end_value,
+        duration,
+        video_state,
+        mode,
+        custom_video,
+        dataset_video,
+        model_id,
+    )
+
+
+def change_manual_end(
+    start_value: float | None,
+    end_value: float | None,
+    duration: float | None,
+    video_state: dict[str, object] | None,
+    mode: str,
+    custom_video: object,
+    dataset_video: object,
+    model_id: str,
+) -> tuple[Any, ...]:
+    return _manual_timing_outputs(
+        start_value,
+        end_value,
+        duration,
+        video_state,
+        mode,
+        custom_video,
+        dataset_video,
+        model_id,
+    )
+
+
+def _manual_timing_outputs(
+    start_value: float | None,
+    end_value: float | None,
+    duration: float | None,
+    video_state: dict[str, object] | None,
+    mode: str,
+    custom_video: object,
+    dataset_video: object,
+    model_id: str,
+) -> tuple[Any, ...]:
+    interval = None
+    timing = None
+    error = None
+    start_time = _to_float(start_value)
+    end_time = _to_float(end_value)
+    if duration is None or video_state is None:
+        error = "Load a valid video before setting word timing."
+    elif start_time is None or end_time is None:
+        error = "Enter finite numeric start and end times."
+    else:
+        try:
+            validate_interval(start_time, end_time, float(duration))
+        except VideoValidationError as exc:
+            error = str(exc)
+        else:
+            interval = (start_time, end_time)
+            timing = {
+                "start_time": start_time,
+                "end_time": end_time,
+                "timing_source": "manual",
+            }
+
+    control_interval = interval
+    if control_interval is None and start_time is not None and end_time is not None:
+        control_interval = (start_time, end_time)
+    return (
+        gr.update(visible=True),
+        *_interval_updates(duration, control_interval),
+        timing,
+        _timing_feedback_html(
+            interval,
+            "manual" if interval else None,
+            message=error,
+        ),
+        empty_prediction_html(),
+        "",
+        None,
+        gr.update(
+            interactive=_can_predict(
+                mode,
+                custom_video,
+                dataset_video,
+                model_id,
+                timing,
+                video_state,
+            )
+        ),
+    )
+
+
+def remove_custom_video(model_id: str) -> tuple[Any, ...]:
+    """Clear the current custom recording without changing any source file on disk."""
+    return (
+        None,
+        *_video_change_outputs(None, model_id, None),
+    )
+
+
+def reset_lip_reader() -> tuple[Any, ...]:
+    """Reset session controls and results while retaining only application defaults."""
+    choices = [("Automatic", "Automatic"), ("Manual", "Manual")]
+    updates = _interval_updates(None, None)
+    return (
+        MODE_CUSTOM,
+        None,
+        gr.update(visible=False),
+        gr.update(visible=True),
+        None,
+        None,
+        "E2",
+        model_description("E2"),
+        gr.update(choices=choices, value="Automatic"),
+        gr.update(visible=False),
+        None,
+        None,
+        None,
+        None,
+        *updates,
+        _duration_html(None),
+        _timing_feedback_html(None, None),
+        empty_prediction_html(),
+        "",
+        gr.update(interactive=False),
+        gr.update(interactive=False),
+        "",
+    )
+
+
+def _to_float(value: object) -> float | None:
+    try:
+        result = float(value)
+    except (TypeError, ValueError):
+        return None
+    return result if math.isfinite(result) else None
+
+
+def _active_video_path(mode: str, custom_video: object, dataset_video: object) -> str | None:
+    active_value = custom_video if mode == MODE_CUSTOM else dataset_video
+    return resolve_video_path(active_value)
+
+
+def _render_processing(model_id: str) -> str:
+    model_name = MODEL_REGISTRY[model_id]["display_name"]
+    return (
+        '<section class="prediction-state processing-prediction" role="status" '
+        'aria-live="polite">'
+        '<span class="processing-spinner" aria-hidden="true"></span>'
+        "<h3>Preparing illustrative prediction</h3>"
+        f"<p>{html.escape(model_name)} · development simulation only</p>"
+        "</section>"
+    )
+
+
+def _render_prediction(result: MockPrediction) -> str:
+    model = MODEL_REGISTRY[result["model_id"]]
+    top_rows = []
+    for rank, prediction in enumerate(result["top_five"], start=1):
+        probability = prediction["probability"]
+        width = max(0.0, min(100.0, probability * 100.0))
+        top_rows.append(
+            '<div class="prediction-row'
+            + (" prediction-row-top" if rank == 1 else "")
+            + '">'
+            '<div class="prediction-row-label">'
+            f'<span class="prediction-rank">{rank:02d}</span>'
+            f'<span class="prediction-word" lang="ar" dir="rtl">'
+            f"{html.escape(prediction['arabic_word'])}</span>"
+            f'<span class="prediction-translation">'
+            f"{html.escape(prediction['english_translation'])}</span>"
+            f'<span class="prediction-percent">{probability:.1%}</span>'
+            "</div>"
+            '<div class="prediction-track" role="progressbar" '
+            f'aria-valuenow="{probability * 100:.1f}" aria-valuemin="0" '
+            'aria-valuemax="100">'
+            f'<span style="width:{width:.2f}%"></span>'
+            "</div>"
+            "</div>"
+        )
+
+    simulated_badge = ""
+    if result["simulated"]:
+        simulated_badge = (
+            '<div class="simulation-banner" role="note">'
+            '<span class="simulation-dot" aria-hidden="true"></span>'
+            "<strong>Simulated prediction</strong>"
+            "<span>Illustrative only · not derived from the uploaded video</span>"
+            "</div>"
+        )
+    return (
+        '<section class="prediction-state result-prediction" aria-live="polite">'
+        f"{simulated_badge}"
+        '<div class="result-primary">'
+        '<div class="result-overline">Predicted Arabic word</div>'
+        f'<div class="result-arabic" lang="ar" dir="rtl">'
+        f"{html.escape(result['predicted_arabic_word'])}</div>"
+        f'<div class="result-translation">'
+        f"{html.escape(result['english_translation'])}</div>"
+        '<div class="result-confidence">'
+        f'<strong>{result["confidence"]:.1%}</strong>'
+        "<span>illustrative confidence · not a correctness guarantee</span>"
+        "</div>"
+        "</div>"
+        '<div class="result-detail-grid">'
+        '<div class="result-detail"><span>Selected model</span>'
+        f"<strong>{html.escape(model['model_id'])} · "
+        f"{html.escape(model['display_name'])}</strong></div>"
+        '<div class="result-detail"><span>Processing time</span>'
+        f'<strong dir="ltr">{result["processing_time_seconds"] * 1000:.2f} ms '
+        "(simulated service)</strong></div>"
+        "</div>"
+        '<div class="top-five-heading"><h3>Top five illustrative classes</h3>'
+        "<span>Probabilities sum to 100%</span></div>"
+        f'<div class="top-five-list">{"".join(top_rows)}</div>'
+        '<details class="mouth-preview-details">'
+        "<summary>Mouth-region preview</summary>"
+        '<div class="mouth-preview-empty" role="status">'
+        "Unavailable until video preprocessing is implemented."
+        "</div></details>"
+        "</section>"
+    )
+
+
+def predict_word(
+    mode: str,
+    custom_video: object,
+    dataset_video: object,
+    model_id: str,
+    timing: dict[str, object] | None,
+    video_state: dict[str, object] | None,
+):
+    """Yield processing and result states for the explicitly enabled mock service."""
+    if not _can_predict(
+        mode,
+        custom_video,
+        dataset_video,
+        model_id,
+        timing,
+        video_state,
+    ):
+        yield (
+            empty_prediction_html(),
+            _error_html("A valid video, model, and word interval are required."),
+            None,
+            gr.update(interactive=False),
+        )
+        return
+
+    video_path = _active_video_path(mode, custom_video, dataset_video)
+    if video_path is None:
+        yield (
+            empty_prediction_html(),
+            _error_html("The selected video is no longer available."),
+            None,
+            gr.update(interactive=False),
+        )
+        return
+    try:
+        current_metadata = inspect_video(
+            video_path,
+            max_size_bytes=config.MAX_VIDEO_SIZE_BYTES,
+            max_duration_seconds=config.MAX_VIDEO_DURATION_SECONDS,
+        )
+        validate_interval(
+            float((timing or {})["start_time"]),
+            float((timing or {})["end_time"]),
+            current_metadata["duration_seconds"],
+        )
+    except (KeyError, TypeError, ValueError) as exc:
+        yield (
+            empty_prediction_html(),
+            _error_html(str(exc), title="Video or timing validation"),
+            None,
+            gr.update(interactive=False),
+        )
+        return
+
+    yield (
+        _render_processing(model_id),
+        "",
+        None,
+        gr.update(interactive=False),
+    )
+    try:
+        result = run_mock_inference(
+            video_path,
+            model_id,
+            timing or {},
+            MODEL_REGISTRY,
+            enabled=config.SIMULATED_INFERENCE_ENABLED,
+        )
+    except (MockInferenceUnavailable, VideoValidationError, ValueError) as exc:
+        yield (
+            empty_prediction_html(),
+            _error_html(str(exc), title="Prediction unavailable"),
+            None,
+            gr.update(interactive=_can_predict(
+                mode,
+                custom_video,
+                dataset_video,
+                model_id,
+                timing,
+                video_state,
+            )),
+        )
+        return
+
+    yield (
+        _render_prediction(result),
+        "",
+        result,
+        gr.update(interactive=_can_predict(
+            mode,
+            custom_video,
+            dataset_video,
+            model_id,
+            timing,
+            video_state,
+        )),
+    )

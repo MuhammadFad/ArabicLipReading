@@ -1,4 +1,4 @@
-"""Compact application branding and development status header."""
+"""Application branding and development status header."""
 import gradio as gr
 
 from app import config
