@@ -1,0 +1,578 @@
+:root {
+  color-scheme: dark;
+  --color-background: #0b1120;
+  --color-card: #111827;
+  --color-elevated: #1e293b;
+  --color-accent: #38bdf8;
+  --color-accent-secondary: #818cf8;
+  --color-text: #f8fafc;
+  --color-muted: #94a3b8;
+  --color-success: #34d399;
+  --color-border: rgba(148, 163, 184, 0.16);
+  --color-border-strong: rgba(148, 163, 184, 0.27);
+  --radius-card: 14px;
+  --radius-control: 10px;
+  --shadow-card: 0 14px 36px rgba(2, 6, 23, 0.2);
+}
+
+html,
+body {
+  background: var(--color-background) !important;
+  color: var(--color-text);
+  font-family: "Inter", "Segoe UI", sans-serif;
+}
+
+body {
+  margin: 0;
+}
+
+#shafah-app {
+  min-height: 100vh;
+  max-width: 1320px !important;
+  margin: 0 auto !important;
+  padding: 22px 28px 30px !important;
+  background: var(--color-background) !important;
+  color: var(--color-text);
+  font-family: "Inter", "Segoe UI", sans-serif !important;
+}
+
+#shafah-app *,
+#shafah-app *::before,
+#shafah-app *::after {
+  box-sizing: border-box;
+}
+
+#shafah-app :is(h1, h2, h3, h4, p, button, input, textarea, select, label, th, td, span) {
+  font-family: "Inter", "Segoe UI", sans-serif;
+}
+
+#shafah-app .brand-arabic,
+#shafah-app .arabic-preview,
+#shafah-app .arabic-empty-label {
+  font-family: "Noto Naskh Arabic", "Noto Sans Arabic", Tahoma, serif;
+}
+
+#shafah-app .metric-value {
+  font-family: "JetBrains Mono", "Cascadia Code", monospace;
+}
+
+#shafah-app :focus-visible {
+  outline: 2px solid var(--color-accent) !important;
+  outline-offset: 3px;
+}
+
+.shafah-shell {
+  gap: 0 !important;
+}
+
+#shafah-header {
+  margin-bottom: 22px;
+}
+
+#shafah-header .shafah-header-content {
+  display: flex;
+  min-height: 68px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 0 0 17px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.brand-lockup,
+.brand-name-row {
+  display: flex;
+  align-items: center;
+}
+
+.brand-lockup {
+  gap: 13px;
+}
+
+.brand-mark {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  flex: 0 0 44px;
+  place-items: center;
+  border: 1px solid rgba(56, 189, 248, 0.26);
+  border-radius: 12px;
+  background: rgba(56, 189, 248, 0.08);
+  color: var(--color-accent);
+}
+
+.brand-mark svg {
+  width: 31px;
+  height: 31px;
+}
+
+.brand-copy {
+  display: grid;
+  gap: 2px;
+}
+
+.brand-name-row {
+  gap: 10px;
+}
+
+.brand-name {
+  color: var(--color-text);
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: -0.035em;
+}
+
+.brand-arabic {
+  color: #cbd5e1;
+  font-family: "Noto Naskh Arabic", "Noto Sans Arabic", Tahoma, serif;
+  font-size: 19px;
+  line-height: 1.45;
+}
+
+.brand-subtitle {
+  color: var(--color-muted);
+  font-size: 12px;
+  letter-spacing: 0.01em;
+}
+
+.development-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 11px;
+  border: 1px solid rgba(52, 211, 153, 0.22);
+  border-radius: 999px;
+  background: rgba(52, 211, 153, 0.07);
+  color: #a7f3d0;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--color-success);
+}
+
+#workspace-note {
+  margin: 0 0 17px;
+}
+
+#workspace-note .workspace-note {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--color-muted);
+  font-size: 12px;
+}
+
+.workspace-kicker {
+  color: #bae6fd;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.11em;
+}
+
+#shafah-navigation [role="tab"] {
+  min-height: 42px;
+  padding: 10px 15px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  color: var(--color-muted);
+  font-family: "Inter", "Segoe UI", sans-serif;
+  font-size: 13px;
+  font-weight: 600;
+  transition: color 140ms ease, background-color 140ms ease, border-color 140ms ease;
+}
+
+#shafah-navigation [role="tab"]:hover {
+  background: rgba(30, 41, 59, 0.75);
+  color: var(--color-text);
+}
+
+#shafah-navigation [role="tab"][aria-selected="true"] {
+  border-color: rgba(56, 189, 248, 0.22);
+  background: rgba(56, 189, 248, 0.1);
+  color: #bae6fd;
+}
+
+#lip-reader-layout,
+#research-charts {
+  display: grid !important;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 0.92fr);
+  align-items: stretch;
+  gap: 18px !important;
+  margin-top: 17px;
+}
+
+.shafah-panel {
+  min-width: 0;
+  padding: 21px !important;
+  border: 1px solid var(--color-border) !important;
+  border-radius: var(--radius-card) !important;
+  background: var(--color-card) !important;
+  box-shadow: var(--shadow-card);
+  gap: 13px !important;
+}
+
+.panel-heading,
+.shafah-panel h3,
+.shafah-panel h4 {
+  margin: 0 !important;
+  color: var(--color-text) !important;
+}
+
+.panel-description,
+.section-description {
+  margin: 0 !important;
+  color: var(--color-muted) !important;
+  font-size: 13px !important;
+  line-height: 1.65 !important;
+}
+
+.mode-options {
+  gap: 9px !important;
+}
+
+.mode-option {
+  min-height: 38px !important;
+  border: 1px solid var(--color-border-strong) !important;
+  border-radius: var(--radius-control) !important;
+  background: var(--color-elevated) !important;
+  color: #cbd5e1 !important;
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  opacity: 0.72 !important;
+}
+
+.mode-option-selected {
+  border-color: rgba(56, 189, 248, 0.35) !important;
+  background: rgba(56, 189, 248, 0.09) !important;
+  color: #bae6fd !important;
+}
+
+#lip-reader-video {
+  min-height: 230px;
+  overflow: hidden;
+  border: 1px dashed var(--color-border-strong);
+  border-radius: 11px;
+  background: #0d1525;
+}
+
+.availability-note {
+  margin: 0 !important;
+  color: var(--color-muted) !important;
+  font-size: 11px !important;
+  line-height: 1.6 !important;
+}
+
+#run-inference-button {
+  min-height: 42px !important;
+  border: 0 !important;
+  border-radius: var(--radius-control) !important;
+  background: #147eaa !important;
+  color: #effaff !important;
+  font-weight: 600 !important;
+  opacity: 0.55 !important;
+}
+
+.prediction-panel {
+  min-height: 420px;
+}
+
+#prediction-empty-state {
+  display: flex;
+  min-height: 260px;
+  align-items: center;
+  justify-content: center;
+  border: 1px dashed var(--color-border-strong);
+  border-radius: 11px;
+  background: rgba(15, 23, 42, 0.55);
+}
+
+.empty-state {
+  display: flex;
+  max-width: 360px;
+  flex-direction: column;
+  align-items: center;
+  padding: 28px 20px;
+  text-align: center;
+}
+
+.empty-state-icon {
+  display: grid;
+  width: 42px;
+  height: 42px;
+  margin-bottom: 13px;
+  place-items: center;
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  background: rgba(30, 41, 59, 0.72);
+  color: #7dd3fc;
+}
+
+.empty-state-icon svg {
+  width: 26px;
+  height: 26px;
+}
+
+.empty-state h4 {
+  margin: 0 0 6px;
+  color: var(--color-text);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.empty-state p {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+#arabic-prediction-preview .arabic-preview {
+  display: flex;
+  min-height: 55px;
+  align-items: center;
+  justify-content: flex-end;
+  padding: 12px 15px;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  background: rgba(30, 41, 59, 0.38);
+  color: #64748b;
+  font-family: "Noto Naskh Arabic", "Noto Sans Arabic", Tahoma, serif;
+  font-size: 15px;
+}
+
+.section-title {
+  margin: 4px 0 5px !important;
+  color: var(--color-text) !important;
+  font-size: 22px !important;
+  letter-spacing: -0.035em !important;
+}
+
+.section-description {
+  max-width: 760px;
+  margin-bottom: 18px !important;
+}
+
+#model-configurations {
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+#model-configurations table {
+  color: #dbe5f1;
+}
+
+#model-configurations th {
+  color: #bae6fd;
+  font-size: 11px;
+}
+
+.results-panel {
+  margin-top: 16px;
+}
+
+.compact-empty-state {
+  max-width: none;
+  min-height: 155px;
+  padding: 20px;
+}
+
+.chart-icon {
+  color: var(--color-accent-secondary);
+}
+
+#research-metrics {
+  display: grid !important;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px !important;
+  margin: 5px 0 18px;
+}
+
+.metric-card {
+  min-height: 112px;
+  gap: 6px !important;
+}
+
+.metric-label,
+.metric-caption {
+  margin: 0 !important;
+  color: var(--color-muted) !important;
+  font-size: 11px !important;
+}
+
+.metric-value {
+  margin: 0 !important;
+  color: #dbeafe !important;
+  font-family: "JetBrains Mono", "Cascadia Code", monospace !important;
+  font-size: 23px !important;
+}
+
+.metric-caption {
+  font-size: 10px !important;
+}
+
+.chart-panel {
+  min-height: 245px;
+}
+
+.chart-placeholder-host {
+  flex: 1;
+}
+
+.chart-placeholder {
+  display: flex;
+  min-height: 155px;
+  height: 100%;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  border: 1px dashed var(--color-border-strong);
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.48);
+  text-align: center;
+}
+
+.chart-placeholder-mark {
+  width: 40px;
+  color: #818cf8;
+}
+
+.chart-placeholder-mark svg {
+  width: 100%;
+}
+
+.chart-placeholder p {
+  margin: 9px 0 5px;
+  color: #cbd5e1;
+  font-size: 12px;
+}
+
+.chart-placeholder span {
+  color: var(--color-muted);
+  font-size: 10px;
+}
+
+.vocabulary-panel {
+  max-width: 920px;
+}
+
+#vocabulary-search input {
+  border-color: var(--color-border-strong) !important;
+  border-radius: var(--radius-control) !important;
+  background: #0d1525 !important;
+}
+
+#vocabulary-table {
+  min-height: 75px;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+#vocabulary-empty-state {
+  border: 1px dashed var(--color-border-strong);
+  border-radius: 11px;
+  background: rgba(15, 23, 42, 0.46);
+}
+
+.arabic-empty-label {
+  margin-top: 9px;
+  color: #cbd5e1;
+  font-family: "Noto Naskh Arabic", "Noto Sans Arabic", Tahoma, serif;
+  font-size: 16px;
+}
+
+#app-footer {
+  margin-top: 24px;
+  padding-top: 13px;
+  border-top: 1px solid var(--color-border);
+  color: #64748b;
+  font-size: 10px;
+  text-align: center;
+}
+
+@media (max-width: 760px) {
+  #shafah-app {
+    padding: 15px 14px 22px !important;
+  }
+
+  #shafah-header .shafah-header-content {
+    align-items: flex-start;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+
+  .brand-mark {
+    width: 40px;
+    height: 40px;
+    flex-basis: 40px;
+  }
+
+  .brand-name {
+    font-size: 17px;
+  }
+
+  .brand-arabic {
+    font-size: 17px;
+  }
+
+  .brand-subtitle {
+    max-width: 185px;
+    font-size: 10px;
+  }
+
+  .development-badge {
+    padding: 6px 8px;
+    font-size: 9px;
+  }
+
+  #workspace-note .workspace-note {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  #lip-reader-layout,
+  #research-charts {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px !important;
+  }
+
+  #research-metrics {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px !important;
+  }
+
+  .metric-card {
+    min-height: 92px;
+  }
+
+  .shafah-panel {
+    padding: 16px !important;
+  }
+
+  #shafah-navigation [role="tab"] {
+    padding: 9px 10px;
+    font-size: 11px;
+  }
+
+  .mode-options {
+    flex-wrap: wrap;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
+}
