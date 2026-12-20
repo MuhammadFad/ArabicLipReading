@@ -15,3 +15,9 @@ runs/*
 *.pt
 # generated figures (currently smoke-test only; regenerate with python -m src.report_plots)
 reports/results/
+
+# Local VS Code settings
+.vscode/
+
+# Downloaded facial landmark predictor archive
+sp.bz2
