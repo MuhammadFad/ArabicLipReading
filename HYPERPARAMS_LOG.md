@@ -375,3 +375,22 @@ reporting time, chosen on val and reported apart from the single-view number.
   `configs/base.yaml` is not changed (default stays 0.0 so the existing runs keep their meaning); the full-run
   config/overrides set it.
 - Run at least two seeds of the final recipe, since Pilot D could not measure seed noise.
+
+### 2026-12-20 - Full E3 run setup (Colab T4)
+
+**C29. Full E3 = Pilot D3 recipe on all official train clips (`configs/E3_full.yaml`).**
+- Settings: E3 (LRW video+boundary init, boundary input), official split, 14,949 train / 1,873 val, 30 epochs, batch 32,
+  lr 6e-4, dropout 0.2, weight decay 0.01, mixup 0.4, label smoothing 0.1, select best on val, eval every epoch,
+  channels_last + cudnn_benchmark on, num_workers 2, cache_ram off. No boundary or time-shift augmentation.
+- Why: these are the Pilot D decisions above. Label smoothing is the only change from the Pilot C recipe.
+- Matches the teammate's E1_full (`configs/E1_full.yaml`) on every training setting, so E1 vs E3 differs only in
+  init + boundary input.
+- Seeds: 1 first, then 2 (`SEED=` in `scripts/E3_full.sh` / the notebook). Two seeds because Pilot D could not
+  measure seed noise.
+- Val only. The test split is scored once, later, after the comparisons are fixed (user's rule).
+- Runs: `runs_root/E3_lrw_boundary_official_s<seed>_full`, resumable. `src.e3_full_check --prepare` (reusing the
+  E1 checks) refuses to resume if the code, cache or config changed, or if Drive synced the log and last.pt out of
+  step (the failure that cost D6).
+- Local checks done before the first run: config/cache/model check for seeds 1 and 2 passed (init from
+  lrw_resnet18_dctcn_video_boundary.pth, 51,883,044 params); a 1-epoch smoke run on 64 clips trained and evaluated
+  end to end (runs/smoke_e3full/, not a result).

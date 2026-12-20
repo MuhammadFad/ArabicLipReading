@@ -1,0 +1,18 @@
+# E3 (full): LRW video+boundary init, word-boundary indicator as input. Pilot D3 recipe (see HYPERPARAMS_LOG.md,
+# Pilot D results), all official train clips. Same visual recipe as E1_full / E2 so only init + boundary differ.
+# Seed: 1 here; scripts/E3_full.sh passes --set seed=$SEED (run id E3_lrw_boundary_official_s<seed>_full).
+base: E3.yaml
+split: official
+seed: 1
+epochs: 30
+batch_size: 32
+lr: 6.0e-4
+label_smoothing: 0.1
+dropout: 0.2
+weight_decay: 0.01
+mixup_alpha: 0.4
+eval_every: 1
+select: best
+eval_sets: [val]          # test is scored separately once the comparisons are fixed
+num_workers: 2            # Colab T4
+cache_ram: false          # memmap /content/cache; avoid a 4 GB shared-memory block on the full split
