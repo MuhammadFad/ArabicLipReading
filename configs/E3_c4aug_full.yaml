@@ -1,0 +1,12 @@
+# E3 + C4 augmentation (full): the E3_full recipe plus the Pilot C4 train-time augmentations, as the candidate
+# model for the app (no timestamps at inference). Run id E3_lrw_boundary_official_s<seed>_full_c4aug.
+#   boundary_aug (C27): half the train clips get an approximate boundary (half of those the mean train span, the
+#                       rest the true boundary jittered by +-0.1 s)
+#   aug.time_shift_max (C28): cached frames + boundary shifted by U{-3..3} frames, edge frames repeated
+# Pilot C4 did not meet the 3 pp bar to be adopted for the benchmark; this run is the app model (user, 2026-12-20).
+base: E3_full.yaml
+# span = mean official-TRAIN word start/end (s), written out so src.train does not add it to the saved config
+# (a changed config would block every resume); src.full_check recomputes it from the train rows.
+boundary_aug: {p: 0.5, p_fixed: 0.5, jitter_sec: 0.1, span: [0.3286934948826008, 0.7768956179008629]}
+aug:
+  time_shift_max: 3

@@ -1,0 +1,13 @@
+# E4 (full): audio teacher, LRW audio+boundary init, fine-tuned on all official TRAIN clips; then its logits on
+# those clips -> runs/E4_audio_teacher_official_s<seed>_full/teacher_logits.npy for E5. Run via src.teacher.
+# Teacher recipe = configs/E4.yaml (lr 3e-4, bs 64, mixup 0.4, no label smoothing): the pilots tuned the visual
+# model only, and smoothing would flatten the soft targets the teacher exists to provide.
+base: E4.yaml
+split: official
+seed: 1
+epochs: 30
+eval_every: 1
+select: best
+eval_sets: [val]          # test is scored separately once the comparisons are fixed
+num_workers: 2            # Colab T4
+cache_ram: false

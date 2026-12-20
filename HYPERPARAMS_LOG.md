@@ -408,3 +408,54 @@ reporting time, chosen on val and reported apart from the single-view number.
 - Not comparable yet to Daou et al. (85.85 %): theirs is **test** top-1, this is val. The test split stays untouched
   until the comparisons are fixed.
 - Next: seed 2 (`SEED=2`), for a seed-noise figure on the full recipe.
+
+### 2026-12-21 - Full-run setup for E2, E3 + C4 augmentation, E4 and E5 (Colab T4)
+
+All four: official split, all 14,949 train clips, 1,873 val, 30 epochs, best on val, eval every epoch, val only (test
+held out), num_workers 2, cache_ram off. Shared files: `scripts/full_run.sh <EXP>` (SEED env),
+`src/full_check.py --exp <EXP>`, `src/full_report.py`, notebooks `colab/<EXP>_full_colab.ipynb`. The existing E1/E3
+files are untouched, so E3 seed 2 is unaffected.
+
+**C30. Full E2 (`configs/E2_full.yaml`).** LRW video init, no boundary input, exactly the E1_full / E3_full recipe
+(lr 6e-4, dropout 0.2, wd 0.01, mixup 0.4, label smoothing 0.1, bs 32). Why: RQ1 (does LRW pretraining help) and
+the E2-vs-E3 boundary comparison need identical training settings. Seeds 1 and 2.
+
+**C31. Full E3 + C4 augmentation (`configs/E3_c4aug_full.yaml`, run id `..._full_c4aug`).** The E3_full recipe +
+boundary_aug {p 0.5, p_fixed 0.5, jitter 0.1 s} (C27) + aug.time_shift_max 3 (C28).
+- Why: the user asked for it as the full app model. Pilot C4 did not meet the 3 pp bar for the *benchmark* recipe,
+  but it was the best measured timestamp-free model (~81 % vs 75.6–77.8 for plain E3, 20 % subset). E3_full stays
+  the benchmark model; this run is judged on the timestamp-free evaluation, run on the laptop afterwards
+  (`src.eval_windows`, local eval cache).
+- The boundary-aug span (mean official-TRAIN word start/end, 0.32869–0.77690 s) is written out in the config.
+  Why: `src.train` adds the span to the saved config when it is missing, so the saved config would never match the
+  config file and every resume would be refused. The value is exactly what `src.train` computes (checked: same
+  training loss in the smoke run), and `src.full_check` recomputes it from the train rows and stops on any difference.
+
+**C32. Full E4 audio teacher (`configs/E4_full.yaml`, via `src.teacher`).** Recipe unchanged from configs/E4.yaml:
+LRW audio+boundary init, bs 64 (C4), lr 3e-4, mixup 0.4, babble noise, **no label smoothing**.
+- Why no change: the pilots tuned only the visual model. Smoothing the teacher would flatten the soft targets it exists
+  to provide.
+- Writes `runs/E4_audio_teacher_official_s1_full/teacher_logits.npy` (logits of all train clips, NaN elsewhere).
+- Single teacher, not cross-fitted (the E5.yaml plan). Caveat: the teacher predicts clips it trained on, so its
+  targets are more confident than on unseen clips; T 4 softens them. `src.teacher --crossfit` is the alternative if E5
+  shows no gain.
+- Needs `cache/audio.npy` on Drive.
+
+**C33. Full E5 (`configs/E5_full.yaml`).** The E3_full recipe + KD from the full E4 teacher (seed 1 for every student
+seed): alpha 0.5, T 4, label smoothing on the CE term only. Why: RQ3, with E3_full as the no-KD reference, identical
+otherwise.
+- `src.full_check` stops unless the teacher file has targets for exactly the official train rows (none on val/test),
+  is a non-cross-fit full E4 run, and (on resume) still has the sha256 recorded when the run started.
+- The resume check accounts for the two keys `src.train` adds to the saved distill config (resolved path, dummy flag).
+
+**Local checks (laptop, scratch runs_root, not results):**
+- `full_check` passed for E2, E3_c4aug and E4 (E4: audio.npy int16 (18683, 18560), 44,548,836 params).
+  E5 stops correctly without a teacher.
+- E4 teacher smoke (64 clips) wrote teacher logits.
+- E5 refused a 64-row teacher, a teacher with one val row, and a teacher changed after the run started; it accepted
+  a full train-row file.
+- Runs interrupted after epoch 3:
+  - E5 and E3_c4aug passed the resume check.
+  - An E2 run killed while writing its checkpoint (best.pt at epoch 3, last.pt.tmp half written) was refused as
+    designed (same check as E1).
+- Reports built for E2, E3_c4aug, E4 and E5 smoke runs; 26 unit tests pass.

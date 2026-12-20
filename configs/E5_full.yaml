@@ -1,0 +1,22 @@
+# E5 (full): E3_full recipe + audio-to-visual KD from the full E4 teacher (alpha 0.5, T 4; label smoothing on the
+# CE term only). Teacher: seed 1 for every student seed. Needs E4_full's teacher_logits.npy first.
+base: E5.yaml
+split: official
+seed: 1
+epochs: 30
+batch_size: 32
+lr: 6.0e-4
+label_smoothing: 0.1
+dropout: 0.2
+weight_decay: 0.01
+mixup_alpha: 0.4
+eval_every: 1
+select: best
+eval_sets: [val]
+num_workers: 2
+cache_ram: false
+distill:
+  teacher_logits: "{runs_root}/E4_audio_teacher_{split}_s{teacher_seed}_full/teacher_logits.npy"
+  teacher_seed: 1
+  alpha: 0.5
+  T: 4.0
