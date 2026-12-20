@@ -5,10 +5,11 @@
 ## Purpose and phase
 
 Shafah is an academic research demonstration for Arabic word-level visual speech
-recognition. Phase 2 adds an interactive Lip Reader shell: custom video upload and
-webcam recording, video validation and playback, model selection, word timing, and a
-clearly marked development-only simulated prediction. The Compare Models, Research,
-and Vocabulary tabs remain visual foundations.
+recognition. Phase 2 adds the Lip Reader workflow: custom video upload and webcam
+recording, video validation and playback, model selection, word timing, and a clearly
+marked development-only simulated prediction. Phase 3 adds multi-model comparison
+using that shared video and timing state, with deterministic mock outputs. Research
+and Vocabulary remain visual foundations.
 
 The simulation does not inspect video pixels, represent a trained model, or create
 research results. No Arabic-trained checkpoint is currently verified for real inference.
@@ -30,6 +31,7 @@ app/
 │   ├── lip_reader.py
 │   ├── lip_reader_callbacks.py
 │   ├── comparison.py
+│   ├── comparison_callbacks.py
 │   ├── research.py
 │   └── vocabulary.py
 ├── data/
@@ -37,13 +39,16 @@ app/
 └── services/
     ├── __init__.py
     ├── model_registry.py
+    ├── mock_comparison.py
     ├── mock_inference.py
     └── video.py
 ```
 
-`app.py` assembles the Blocks interface. The Lip Reader UI and session-scoped callback
-logic are separated from the model registry, media validation, and development mock
-service. Model definitions in `data/models.json` are based on the repository configs:
+`app.py` assembles the Blocks interface and shares Lip Reader video/timing components
+with Compare Models. Session-scoped callbacks clear stale comparisons when shared
+inputs or model selections change. The comparison service isolates expected
+model-specific failures so successful results remain visible. Model definitions in
+`data/models.json` are based on the repository configs:
 E_Baseline is distinct from E1, E3/E5 require boundary input, and E4 remains the audio
 teacher rather than a selectable visual model. Every listed model is unavailable for
 real inference until an Arabic-trained checkpoint is verified.
@@ -120,9 +125,10 @@ python -m app.app
 
 ## Limitations
 
-- The mock service returns deterministic illustrative words and probabilities. Every
-  result is badged **Simulated prediction** and states that it is not derived from the
-  uploaded video. Results are not saved as research data.
+- The mock service returns deterministic model-specific illustrative words and
+  probabilities. Both prediction views are explicitly labelled simulated and state
+  that outputs are not derived from the uploaded video or research findings. Results
+  are session-local and are not saved as research data.
 - No real model loading, facial landmark extraction, mouth cropping, speech activity
   detection, boundary tensor construction, or model-specific video preprocessing is
   implemented.
@@ -130,7 +136,7 @@ python -m app.app
   explicit boundary channel. E3/E5 will require one when a real preprocessing service
   is added.
 - Dataset Demo is unavailable until approved annotated examples are configured.
-- The other three tabs remain non-functional visual shells; there are no loaded
-  experimental metrics, vocabulary entries, or model comparison results.
+- Research and Vocabulary remain visual shells; no experimental metrics or vocabulary
+  entries are loaded. Model comparisons are simulated and do not measure model quality.
 - Webcam access depends on browser permissions and available hardware. Browser playback
   depends on codec support.

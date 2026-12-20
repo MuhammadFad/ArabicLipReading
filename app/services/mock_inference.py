@@ -31,12 +31,12 @@ _CLASS_WORDS = (
     ("الدفاع", "defense"),
 )
 
-_MODEL_PROBABILITIES = {
-    "E_Baseline": (0.57, 0.18, 0.11, 0.08, 0.06),
-    "E1": (0.52, 0.20, 0.12, 0.09, 0.07),
-    "E2": (0.62, 0.16, 0.10, 0.07, 0.05),
-    "E3": (0.59, 0.17, 0.11, 0.08, 0.05),
-    "E5": (0.60, 0.17, 0.10, 0.08, 0.05),
+_MODEL_RANKINGS = {
+    "E_Baseline": ((0, 0.57), (1, 0.18), (2, 0.11), (3, 0.08), (4, 0.06)),
+    "E1": ((1, 0.52), (0, 0.20), (2, 0.12), (4, 0.09), (3, 0.07)),
+    "E2": ((0, 0.62), (2, 0.16), (1, 0.10), (3, 0.07), (4, 0.05)),
+    "E3": ((0, 0.59), (1, 0.17), (2, 0.11), (3, 0.08), (4, 0.05)),
+    "E5": ((2, 0.60), (0, 0.17), (1, 0.10), (4, 0.08), (3, 0.05)),
 }
 
 
@@ -59,7 +59,7 @@ def run_mock_inference(
         )
     if not video_reference:
         raise ValueError("A video reference is required.")
-    if model_id not in model_registry or model_id not in _MODEL_PROBABILITIES:
+    if model_id not in model_registry or model_id not in _MODEL_RANKINGS:
         raise ValueError(f"Unknown mock model: {model_id}")
     model = model_registry[model_id]
     if not model["selectable_for_mock"]:
@@ -77,15 +77,11 @@ def run_mock_inference(
     started_at = perf_counter()
     predictions: list[TopPrediction] = [
         {
-            "arabic_word": word,
-            "english_translation": translation,
+            "arabic_word": _CLASS_WORDS[class_index][0],
+            "english_translation": _CLASS_WORDS[class_index][1],
             "probability": probability,
         }
-        for (word, translation), probability in zip(
-            _CLASS_WORDS,
-            _MODEL_PROBABILITIES[model_id],
-            strict=True,
-        )
+        for class_index, probability in _MODEL_RANKINGS[model_id]
     ]
     predictions.sort(key=lambda result: result["probability"], reverse=True)
 

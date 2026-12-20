@@ -6,10 +6,12 @@ import unittest
 from pathlib import Path
 
 from app import config
+from app.components.comparison_callbacks import render_comparison
 from app.services.mock_inference import (
     MockInferenceUnavailable,
     run_mock_inference,
 )
+from app.services.mock_comparison import run_mock_comparison
 from app.services.model_registry import load_model_registry
 from app.services.video import (
     VideoValidationError,
@@ -175,6 +177,42 @@ class ModelAndMockServiceTests(unittest.TestCase):
                 self.models,
                 enabled=False,
             )
+
+    def test_mock_models_have_deterministic_model_specific_rankings(self) -> None:
+        timing = {
+            "start_time": 0.0,
+            "end_time": 1.0,
+            "timing_source": "automatic",
+        }
+        e1_first = run_mock_inference("video", "E1", timing, self.models, enabled=True)
+        e1_second = run_mock_inference("video", "E1", timing, self.models, enabled=True)
+        e2 = run_mock_inference("video", "E2", timing, self.models, enabled=True)
+        e5 = run_mock_inference("video", "E5", timing, self.models, enabled=True)
+
+        self.assertEqual(e1_first["top_five"], e1_second["top_five"])
+        self.assertNotEqual(e1_first["top_five"], e2["top_five"])
+        self.assertNotEqual(e2["predicted_arabic_word"], e5["predicted_arabic_word"])
+
+    def test_comparison_keeps_successes_when_one_model_fails(self) -> None:
+        result = run_mock_comparison(
+            "video",
+            ["E1", "E4", "E2"],
+            {
+                "start_time": 0.0,
+                "end_time": 1.0,
+                "timing_source": "manual",
+            },
+            self.models,
+            enabled=True,
+        )
+
+        self.assertEqual([item["model_id"] for item in result["successes"]], ["E1", "E2"])
+        self.assertEqual([item["model_id"] for item in result["failures"]], ["E4"])
+        self.assertTrue(all(item["simulated"] for item in result["successes"]))
+        rendered = render_comparison(result)
+        self.assertIn("E4", rendered)
+        self.assertIn("SIMULATED UI OUTPUT", rendered)
+        self.assertIn("NOT RESEARCH FINDINGS", rendered)
 
 
 if __name__ == "__main__":

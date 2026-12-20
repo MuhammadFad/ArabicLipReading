@@ -23,9 +23,9 @@ def build_app() -> gr.Blocks:
             build_header()
             with gr.Tabs(elem_id="shafah-navigation"):
                 with gr.Tab("Lip Reader", id="lip-reader"):
-                    build_lip_reader()
+                    video_input = build_lip_reader()
                 with gr.Tab("Compare Models", id="compare-models"):
-                    build_comparison()
+                    build_comparison(video_input)
                 with gr.Tab("Research", id="research"):
                     build_research()
                 with gr.Tab("Vocabulary", id="vocabulary"):

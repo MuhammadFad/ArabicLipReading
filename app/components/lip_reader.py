@@ -1,4 +1,6 @@
 """Functional video input and development-only Lip Reader interface."""
+from dataclasses import dataclass
+
 import gradio as gr
 
 from app import config
@@ -40,7 +42,19 @@ _TIMING_OUTPUTS = [
 ]
 
 
-def build_lip_reader() -> None:
+@dataclass(frozen=True)
+class VideoInputContext:
+    """Shared session components consumed by the model comparison interface."""
+
+    mode: gr.Radio
+    custom_video: gr.Video
+    dataset_video: gr.Video
+    video_state: gr.State
+    duration_state: gr.State
+    timing_state: gr.State
+
+
+def build_lip_reader() -> VideoInputContext:
     """Render the Lip Reader workflow and wire session-local interactions."""
     examples = tuple(callbacks.DATASET_EXAMPLES.values())
     example_choices = [
@@ -600,4 +614,13 @@ def build_lip_reader() -> None:
         ],
         cancels=[predict_event],
         show_progress="hidden",
+    )
+
+    return VideoInputContext(
+        mode=mode,
+        custom_video=custom_video,
+        dataset_video=dataset_video,
+        video_state=video_state,
+        duration_state=duration_state,
+        timing_state=timing_state,
     )
