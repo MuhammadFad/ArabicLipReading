@@ -480,3 +480,31 @@ otherwise.
     teacher ranks the wrong words.
 - vs the visual models: E3_full seed 1 is 96.16 % val. Audio is the easier modality here, as expected for a teacher.
 - Next: E5 (`colab/E5_full_colab.ipynb`) can run now; it reads this teacher from Drive.
+
+**Full E3 + C4 augmentation result, seed 1 (C31; Colab T4, 0 resumes).**
+- Source: `runs/E3_lrw_boundary_official_s1_full_c4aug/` (downloaded from Drive into `runs/pilot/`, moved to
+  `runs/`). Report rebuilt locally: `reports/results/E3_lrw_boundary_official_s1_full_c4aug/E3_c4aug_full.md`.
+  Project commit 3e79e38, TCN 0cc99fab. Saved config has the written-out span and time_shift_max 3 as intended.
+- **With true boundaries** (val, 1,873 clips; best.pt = epoch 26): top-1 **95.57 %**, top-5 99.36 %, macro F1 95.43 %.
+  Final epoch 95.36 %.
+  - −0.59 pp vs plain E3_full (96.16 %), the same small cost the pilot showed (C4 85.69 vs ~86.2–86.8).
+  - Curve: 78.48 % after epoch 1 (plain E3 pilots start higher: the augmented boundaries make early epochs harder);
+    ≥ 95 % from epoch 18; flat at 94.5–95.6 % after that.
+- Time: 91.4 min of logged epochs (~3.0 min/epoch).
+- **Timestamp-free evaluation** (laptop, `src.eval_windows --merge`, val only, best.pt epoch 26;
+  `runs/pilot/timestamp_free/results.csv`):
+
+| window | true boundary | fixed span (no timestamps) | zero boundary |
+|---|---|---|---|
+| word-centred | 95.57 (= the run's own val score: sanity check passed) | 94.23 | 81.74 |
+| fixed centre | 94.71 | 93.65 | 77.90 |
+| full clip centre | 95.09 | **93.97** | 78.27 |
+
+  - **No timestamps at all (full clip + fixed span): 93.97 %**, only −1.60 pp below the true-boundary score. At the
+    20 % pilot scale C4 lost ~4.8 pp (86.01 → 81.21) and plain E3 lost 8–10 pp.
+  - All three windows land within 0.6 pp with the fixed span, so window placement no longer matters.
+  - Even with an all-zero boundary it keeps 78–82 % (pilot boundary models: 5–18 %).
+  - **Missing comparison:** plain E3_full on the same evaluation. Its best.pt is on Drive only, so the no-timestamp
+    cost of the *full* plain model has not been measured yet; the 8–10 pp figure is from the 20 % pilots.
+- Read: for the app (no timestamps) this is the model to use: 93.97 % without timestamps for 0.59 pp less with
+  them. E3_full stays the benchmark model (the best true-boundary score).
