@@ -717,3 +717,62 @@ each epoch, val only. Run with `colab/E5b_full_colab.ipynb` / `colab/E2_c28_full
   - McNemar on the same val clips (`src.eval_test --split val --dry_run --run_dirs <new run>`, then `--compare`)
     for E5b vs E3_c4aug and E2_c28 vs E2;
   - time per epoch, total minutes and peak memory from train_log.csv.
+
+**Full E2_c28 result, seed 1 (C38; Colab T4, 0 resumes).**
+- Source: the run's files, copied loose into `runs/` by the user; moved into `runs/E2_c28_official_s1_full/`
+  (config, summary, train_log, revisions, data_indices, eval_val_best, report). **No best.pt, and eval_val_best has
+  no predictions.npz**, so the window evaluation and the McNemar test against E2 wait for best.pt.
+- Project commit f2960b0d; training-code fingerprint 561a8708… (same as every full run). Saved config as planned:
+  LRW video init, no boundary input, no teacher, no boundary aug, time_shift_max 3, lr 6e-4, LS 0.1, mixup 0.4.
+- Val (1,873 clips), best.pt = epoch 30: **top-1 94.07 %**, top-5 98.88 %, macro F1 93.88 %. Final epoch = best.
+  - No divergence: 69.14 % after epoch 1, 90.18 % at epoch 8.
+  - Still creeping up at the end (93.75 → 94.07 over epochs 25–30).
+- Time: 87.9 min of logged epochs, mean 176 s/epoch; peak memory 12.0 GB allocated (T4 16 GB). E2: 178 s/epoch, 12.0 GB.
+- **vs E2 (same recipe, no time shift): 94.18 → 94.07 % (−0.11 pp)** with timestamps (word-centred window), about
+  2 clips. The paired test needs best.pt.
+- Top confusions: article pairs again (القوات/قوات, المجلس/مجلس, الرئيس/رئيس), على/عن.
+- Open: the full-clip (no-timestamp) score, where the shift is meant to help (E2: 92.10 %).
+
+**E2_c28: best.pt added; window evaluation and paired test (laptop, val only).**
+- The user added best.pt and predictions.npz to `runs/E2_c28_official_s1_full/`. predictions.npz (at the run-folder
+  top level) was moved into `eval_val_best/` after checking: (1873, 100) logits, top-1 0.94074 = metrics.json.
+  best.pt: run id matches, epoch 30, val 0.94074.
+- Window evaluation (`src.eval_windows --merge`; console `eval_console_full_e5b_e2c28.log`):
+  word-centred 94.07 (sanity check passed), fixed centre 92.04, **full clip (no timestamps) 92.95**.
+- **McNemar vs E2 on the same val clips** (`src.eval_test --split val --dry_run --compare`):
+  - with timestamps: 94.07 vs 94.18, −0.11 pp [−0.96, +0.75]; only E2_c28 right 32, only E2 right 34; p = 0.90.
+  - no timestamps: 92.95 vs 92.10, **+0.85 pp** [−0.16, +1.87]; only E2_c28 right 55, only E2 right 39; p = 0.12.
+  - Read: the time shift costs nothing with timestamps and shrinks E2's full-clip loss (−2.08 → −1.12 pp), but the
+    gain is not significant with one seed.
+- Time 87.9 min (176 s/epoch), peak memory 12.0 GB (from the earlier entry).
+
+**Full E5b result, seed 1 (C37; Colab T4, 0 resumes).**
+- Source: `runs/E5b_c4_kd_official_s1_full/` (complete run folder; no DIVERGED.txt). Report rebuilt locally:
+  `reports/results/E5b_c4_kd_official_s1_full/E5b_full.md`. Project commit f2960b0d; training-code fingerprint 561a8708….
+- Teacher: `teacher_revision.json` sha256 e579684f5123… (the verified E4 file), best epoch 15. Saved config: boundary_aug
+  with the written-out span, time_shift_max 3, KD alpha 0.5 / T 4 / teacher seed 1, as planned.
+- Val, best.pt = epoch 26: **top-1 95.68 %**, top-5 99.52 %, macro F1 95.57 %. Final epoch 95.46 %.
+  - No divergence: 76.94 % after epoch 1, 91.14 % at epoch 8.
+- Time: 88.6 min of logged epochs, mean 177 s/epoch; peak memory 12.01 GB (T4 16 GB).
+- Window evaluation (`src.eval_windows --merge`; word-centred + true 95.68 = its own val, sanity check passed):
+
+| window | true boundary | average span | all-zero boundary |
+|---|---|---|---|
+| word-centred | 95.68 | 94.66 | 73.14 |
+| fixed centre | 95.41 | 94.23 | 70.32 |
+| full clip | 95.36 | **94.13** (no timestamps) | 71.01 |
+
+- **McNemar vs plain C4 (E3_lrw_boundary_official_s1_full_c4aug), same val clips:**
+  - with timestamps: 95.68 vs 95.57, +0.11 pp [−0.53, +0.75]; only E5b right 20, only C4 right 18; p = 0.87.
+  - average span: 94.66 vs 94.23, +0.43 pp [−0.37, +1.23]; only E5b right 34, only C4 right 26; p = 0.37.
+  - no timestamps: 94.13 vs 93.97, +0.16 pp [−0.59, +0.96]; only E5b right 30, only C4 right 27; p = 0.79.
+  - Read: KD adds nothing measurable to the C4 model. The same was true for plain E3 (E5 vs E3, p = 0.27).
+- Extra comparison, E5b vs E5 (same KD, C4 augmentation on vs off):
+  - with timestamps: −0.91 pp [−1.66, −0.16]; only E5b right 17, only E5 right 34; p = 0.024;
+  - no timestamps: +6.57 pp [+5.29, +7.96]; 148 vs 25; p = 2e-22.
+  - The C4 trade-off (a little with timestamps for a lot without) holds with KD too.
+- All-zero boundary: E5b keeps 70–73 % (C4: 78–82 %, plain E3 / E5: 12–31 %).
+- **Standing without timestamps (val, one seed each):** E5b 94.13 ≈ E3 + C4 93.97 > E2_c28 92.95 > E2 92.10 >
+  E3 88.20 > E5 87.56. E5b vs C4 is not significant; C4 vs E2 was (p = 0.0009).
+- Recommendation: E3 + C4 stays the app model. E5b is no better and needs the teacher (more moving parts for no
+  measured gain).
