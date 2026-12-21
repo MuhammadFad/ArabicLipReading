@@ -776,3 +776,161 @@ each epoch, val only. Run with `colab/E5b_full_colab.ipynb` / `colab/E2_c28_full
   E3 88.20 > E5 87.56. E5b vs C4 is not significant; C4 vs E2 was (p = 0.0009).
 - Recommendation: E3 + C4 stays the app model. E5b is no better and needs the teacher (more moving parts for no
   measured gain).
+
+### 2026-12-21 - FINAL TEST EVALUATION (official split, once per model; requested by the user)
+
+- What: `src.eval_test --split test` on the 8 official-split video models, each with its own best.pt (selected on
+  val; nothing chosen on test). Order: Baseline, E1, E2, E2_c28, E3, E3 + C4, E5, E5b. All seed 1.
+- Test windows built first: `src.data.build_eval_windows --split official --part test`.
+  - 1,861 clips; average span from the official train split (0.3287–0.7769 s, the same as val);
+  - word-centred true boundaries equal the training cache (sanity check passed).
+- No test results or ledger existed before this call. All 20 evaluations are in `runs/test_eval_ledger.csv` (date,
+  run, condition, best.pt sha256, epoch, top-1, forced = False), 2026-12-21 13:09–13:12. Console:
+  `reports/results/final_eval/test_eval_console.log`.
+
+**Test top-1 % (n = 1,861):**
+
+| model | with timestamps | average span | **no timestamps** | val with / without timestamps |
+|---|---|---|---|---|
+| Baseline (Daou VO reproduction, 30 ep) | 83.88 | — | 82.05 | 85.26 / 83.40 |
+| E1 random init | 86.51 | — | 85.49 | 88.57 / 87.29 |
+| E2 LRW video init | 92.91 | — | 89.90 | 94.18 / 92.10 |
+| E2_c28 (+ time shift) | 93.28 | — | 91.35 | 94.07 / 92.95 |
+| E3 (+ boundary input) | 94.95 | 85.98 | 86.78 | 96.16 / 88.20 |
+| E3 + C4 | 93.77 | 92.15 | 91.72 | 95.57 / 93.97 |
+| E5 (E3 + KD) | **95.06** | 85.44 | 86.35 | 96.58 / 87.56 |
+| E5b (C4 + KD) | 94.20 | 92.48 | **92.48** | 95.68 / 94.13 |
+
+**Paired tests on test** (exact McNemar, paired bootstrap 95 % CI; `src.eval_test --compare`; console
+`test_compare_console.log`; files `reports/results/final_eval/compare_*_test.csv/json`):
+- **E1 vs Baseline:** +2.63 pp [+1.24, +4.03], p = 0.0004 (with timestamps); +3.44, p = 6e-6 (without).
+- **LRW init, E2 vs E1:** +6.39 pp [+5.05, +7.74], p = 3e-21; without timestamps +4.41, p = 2e-10.
+- **Boundary input, E3 vs E2:**
+  - with timestamps +2.04 pp [+1.07, +3.01], p = 8e-5;
+  - **without timestamps −3.12 pp [−4.57, −1.67], p = 3e-5**: plain E3 is worse than E2 when the boundary is
+    not known.
+- **KD, E5 vs E3:** +0.11 pp [−0.70, +0.86], p = 0.89; without timestamps −0.43, p = 0.45. Not significant (as on val).
+- **C4 augmentation vs plain E3:**
+  - with timestamps −1.18 pp [−2.04, −0.32], p = 0.012;
+  - average span +6.18, p = 3e-19;
+  - **without timestamps +4.94 pp [+3.60, +6.34], p = 8e-13**.
+- **C4 vs E2:** with timestamps +0.86, p = 0.10; **without timestamps +1.83 pp [+0.75, +2.96], p = 0.0015**.
+- **KD on top of C4, E5b vs C4:** +0.43 (p = 0.33), average span +0.32 (p = 0.53), without timestamps +0.75
+  [−0.11, +1.61] (p = 0.11). Not significant.
+- **Time shift on E2, E2_c28 vs E2:** with timestamps +0.38, p = 0.48; **without timestamps +1.45 pp
+  [+0.43, +2.53], p = 0.010** (on val +0.85, p = 0.12).
+- **C4 vs E2_c28:** +0.48 (p = 0.34), without timestamps +0.38 (p = 0.53). Not significant.
+- **E5b vs E2_c28:** +0.91 [0.00, +1.88] (p = 0.075); without timestamps +1.13 [0.00, +2.26] (p = 0.057). Borderline.
+
+**Reading:**
+- Every model loses 0.79–2.06 pp from val to test with timestamps (E2_c28 −0.79 … E1 −2.06; E3 96.16 → 94.95). This
+  is expected: val chose the best epoch.
+- The ranking is the same except E2 / E2_c28, which swap places (val 94.18 / 94.07, test 92.91 / 93.28; the
+  difference is not significant either way).
+- vs Daou et al. 2025 (85.85 % test, official split; 2000 epochs in the paper): E3 94.95 and E5 95.06 are +9.1 /
+  +9.2 pp. The 30-epoch Baseline reproduction gets 83.88.
+- Without timestamps, the best models are E5b 92.48, E3 + C4 91.72 and E2_c28 91.35; their pairwise differences are
+  not significant. All three beat E2 (89.90) and plain E3 (86.78).
+- One seed per model: the CIs cover test-set sampling, not training-seed variation.
+- **Test is now spent:** further tuning must not use these numbers. A re-run needs --force and is recorded in the ledger.
+- Outputs:
+  - `reports/results/final_eval/summary_test.csv/.md`;
+  - per run/condition `runs/<run>/eval_test_best_<condition>/`;
+  - assets refreshed: `reports/results/assets/report_assets.md`, `model_table.csv`, `ablation_test.png`.
+
+### 2026-12-21 - Speaker-independent C4 run and speaker-grouped C4 CV (Colab T4; built and smoke-tested, not run)
+
+Requested by the user. Nothing in this entry is evaluated on any test split. All new options default to the old
+behaviour: the official full runs and their resume checks are unchanged (`src/train.py` not edited).
+
+**C39. E3_c4aug_spk = the C4 recipe on the speaker-independent split (`configs/E3_c4aug_speakerindep_full.yaml`).**
+- Recipe: as E3_c4aug_full — video+boundary init, boundary input, C27 (p 0.5, half of them the mean span, the rest
+  the true boundary jittered ±0.1 s) and C28 (shift ±3 frames).
+- Training settings: seed 1, 30 epochs, batch 32, lr 6e-4, dropout 0.2, wd 0.01, mixup 0.4, LS 0.1, no teacher.
+- Split: `splits/split_speaker_independent.csv`, val only.
+- **Run id: `E3_c4aug_speakerindep_speaker_s1_full`**, not the requested `E3_c4aug_speakerindep_s1_full`.
+  - `src.train` always puts the split in the run id.
+  - Changing that would mean editing train.py, which the resume fingerprint forbids.
+- **Span changed:** the C27 span (and the "average span" eval) = mean word start/end over the **speaker-split train**
+  rows, 0.32513 / 0.78000 s (14,761 clips).
+  - Why: the official-train mean (0.32869 / 0.77690) includes clips of the speaker val/test clusters.
+  - It is pinned in the config so the saved config does not change at resume.
+  - `src.full_check` recomputes it from the split's train rows.
+  - `build_eval_windows --split speaker` uses the same span.
+- **Speaker check** (`src.full_check`, every Colab start; `split_counts.json` in the run folder):
+  - It asserts that no speaker cluster is shared between train, val and test, on the split file and on the cache rows.
+  - Counts in the cache:
+    - train: 14,761 clips, 100 words (96–172 per word), 32 clusters (largest 3,035 / 2,503 / 1,153; 12 clusters
+      under 30 clips);
+    - val: 1,818 clips, 100 words (9–33 per word), 3 clusters (840 / 579 / 399);
+    - test: 2,104 clips, 100 words (9–37 per word), 1 cluster (cluster 2).
+  - Unbalanced: val is 3 people-clusters, so val scores carry speaker variance, not only clip variance.
+  - Clusters come from face embeddings (P7), not true speaker ids.
+- **Code changes:**
+  - `src/full_check.py`: per-experiment `split`, `check_speaker_split`, `--split_only`.
+  - `src/full_report.py`: speaker counts, a split table, and a table of the three val conditions.
+  - `scripts/full_run.sh`: passes the experiment's split; for speaker runs it runs
+    `src.eval_test --split val` before the report. The other experiments are unchanged; `check_config` passes for
+    all 7.
+- **Val windows:** `cache_eval/speaker_val` built on the laptop (1,818 clips, 976 MB; word_centred_true equals the
+  training cache). It must be uploaded to Drive.
+  - `scripts/colab_setup.sh`: new `EVAL_WINDOWS` variable (copies the named cache_eval folders; default none).
+- **Smoke test** (laptop: 300 clips, 1 epoch, removed after):
+  - training on the speaker split works;
+  - the three val conditions work (`eval_test --split val --dry_run`);
+  - the report's split and condition sections render.
+  - The smoke rows were removed from `summary_val_dryrun.csv/.md` afterwards.
+- Colab: `colab/E3_c4aug_spk_full_colab.ipynb`, ~1 h 35 min.
+
+**C40. Speaker-grouped 5-fold CV of the C4 recipe (`src/cv.py`, `scripts/cv_c4aug.sh`, `colab/CV_c4aug_colab.ipynb`).**
+- This replaces the C35 plan (clip-stratified folds, last-epoch model, one condition), which never ran. The script
+  and notebook were rewritten; `src.cv` defaults are unchanged.
+- Pool and recipe:
+  - official train+val only (16,822 clips; test held out);
+  - `configs/E3_c4aug_full.yaml` (C27 + C28), `--set name=E3_c4aug`;
+  - seed 1, 12 epochs/fold, batch 32, lr 6e-4, dropout 0.2, wd 0.01, mixup 0.4, LS 0.1.
+- **Grouping by speaker is possible**, so the folds are grouped (`--group_by speaker_balanced`).
+  - Whole speaker clusters go into one fold, largest first, into the fold whose per-word counts stay closest to 1/5.
+  - Why not sklearn's StratifiedGroupKFold: it gave held-out folds of 966–6,948 clips with these unbalanced clusters.
+  - Folds (held-out clips, clips/word, clusters):
+
+    | Fold | Held-out clips | Clips/word | Clusters |
+    |---|---:|---|---|
+    | 0 | 3,279 | 13–48 | 0, 13, 22, 29, 31 |
+    | 1 | 3,322 | 20–49 | 1, 10, 14, 19, 34 |
+    | 2 | 3,399 | 17–52 | 2, 7, 12, 18, 25, 32, 33 |
+    | 3 | 3,380 | 4–51 | 3, 6, 9, 15, 16, 21, 24, 26, 27 |
+    | 4 | 3,442 | 21–69 | 4, 5, 8, 11, 17, 20, 23, 28, 30, 35 |
+
+  - All 100 words are in every fold. Disjointness is asserted per fold.
+- **Selection: `--select best --keep_best`.**
+  - best.pt per fold is chosen on the fold's own held-out part, as requested; last.pt is deleted when the fold is done.
+  - **Caveat:** the same clips choose the epoch and score it, so CV scores are slightly optimistic. The earlier C35
+    note about this still holds.
+- **`--fold_span`:** C27 span and average-span conditions = mean span of the fold's TRAIN rows (0.3271–0.3304 /
+  0.7759–0.7781 s). This removes the small leak noted in C35.
+- **`--conditions`:** every fold is scored in three conditions, written to `<fold run>/eval_heldout_<cond>/`:
+  - with_timestamps (true boundary);
+  - avg_span;
+  - no_timestamps (full clip + average span).
+- **Full-clip frames:** `src/data/build_cv_windows.py` (new) stores only the frames outside the cached 29-frame
+  window. The full clip and the cache share the same 25 fps grid.
+  - Size: 37,433 extra frames, 330 MB instead of ~5 GB.
+  - Check: the rebuild equals `cache_eval/full_clip_frames.npy` for all 1,873 official val clips, and a direct build
+    for 200 train clips.
+  - One train clip needs 1 edge-padded frame (same rule as build_eval_windows).
+  - The data must be uploaded to Drive: `cache_eval/official_trainval`.
+- **Outputs:**
+  - `cv_summary.csv`: per fold × condition, plus mean/std of top-1, top-5 and macro P/R/F1;
+  - `cv_summary.json`;
+  - `cv_folds_bar.png`: fold-by-fold bars per condition, with mean ± std;
+  - `cv_plot.png`: curves;
+  - `pooled_<cond>/`: confusion matrix over all held-out clips, per-word accuracy, confused pairs.
+- **Resume:** a fold checkpoints every epoch and resumes from last.pt, and finished folds are skipped. A fold that
+  finished training but not scoring is only scored (tested).
+- The time per fold is printed and stored in `fold<f>.json`.
+- **Smoke test** (laptop: fold 0, 1 epoch, 10 % of the pool = 1,700 clips): all outputs written; the true-boundary
+  score equals train_run's held-out score; the script deletes the smoke folders. The Colab notebook runs this smoke
+  test first.
+- Estimate: ~36 min/fold on a T4, ~3 h total.
+- 26 unit tests pass.

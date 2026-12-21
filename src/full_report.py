@@ -1,4 +1,4 @@
-"""Report for the full runs E2, E3_c4aug, E4 and E5, val only. Read the files written by src.train / src.teacher.
+"""Report for the full runs (E2, E3_c4aug, E4, E5, E5b, E2_c28, E3_c4aug_spk), val only. Read the files written by src.train / src.teacher.
 Adapted from src.e1_full_report / src.e3_full_report (same checks, outputs and zip).
 
     python -X utf8 -m src.full_report --exp E5 --run_dir runs/E5_lrw_boundary_kd_official_s1_full
@@ -26,7 +26,14 @@ TITLE = dict(
     E5="E5 • Full training, E3 + audio-to-visual distillation from the E4 teacher",
     E5b="E5b • Full training, E3 + C4 augmentation + audio-to-visual distillation from the E4 teacher",
     E2_c28="E2_c28 • Full training, LRW video init, no boundary input, time-shift augmentation (C28)",
+    E3_c4aug_spk="E3 + C4 augmentation on the speaker-independent split • LRW video+boundary init, boundary input, "
+                 "boundary jitter + time shift",
 )
+# clips per part in the cache for each split file (speaker: splits/split_speaker_independent.csv, verified 2026-12-21)
+SPLIT_COUNTS = dict(official=COUNTS, speaker=dict(train=14761, val=1818, test=2104))
+VAL_CONDITIONS = [("with_timestamps", "true boundary (word-centred window + CSV word boundary)"),
+                  ("avg_span", "average span (word-centred window + mean train span)"),
+                  ("no_timestamps", "full clip + average span")]
 EXP = None
 
 
@@ -41,11 +48,12 @@ def collect(d):
     c, data = meta["config"], meta["data"]
     check_config(EXP, c)
     m = s["results"].get("val", {})
+    COUNTS = SPLIT_COUNTS[c["split"]]
     if (meta["run_id"] != d.name or s["run_id"] != d.name or not meta["model"]["loaded_from"]
             or data["n_train"] != COUNTS["train"] or data["n_val"] != COUNTS["val"] or data.get("smoke_n")
             or data["eval_sets"] != {"val": COUNTS["val"]} or set(s["results"]) != {"val"}
             or s["selected"] != "best.pt" or m.get("n") != COUNTS["val"] or m.get("ckpt_epoch") != s["best_epoch"]):
-        raise SystemExit(f"STOP: expected full {EXP}, best.pt, official val only")
+        raise SystemExit(f"STOP: expected full {EXP}, best.pt, {c['split']} val only")
     with open(d / "train_log.csv", newline="") as f:
         log = list(csv.DictReader(f))
     if [int(r["epoch"]) for r in log] != list(range(1, c["epochs"] + 1)):
@@ -109,6 +117,41 @@ def describe(d):
     return [x for l in L for x in (l, "")][:-1] if len(L) > 1 else L
 
 
+def split_section(d):
+    """Speaker split: clip, word and speaker-cluster counts per part (written by src.full_check --prepare)."""
+    f = d / "split_counts.json"
+    if not f.exists():
+        return []
+    sc = read_json(f)
+    L = ["## Split (speaker clusters are unbalanced)", "",
+         "No speaker cluster is shared between train, val and test (asserted by `src.full_check`).", "",
+         "| Part | Clips | Words | Clips per word (min / median / max) | Speaker clusters | Largest clusters (clips) |",
+         "|---|---:|---:|---|---:|---|"]
+    for p, x in sc.items():
+        top = ", ".join(f"{k}: {v}" for k, v in list(x["clips_per_speaker"].items())[:6])
+        L.append(f"| {p} | {x['clips']:,} | {x['words']} | {x['clips_per_word_min']} / {x['clips_per_word_median']:g} / "
+                 f"{x['clips_per_word_max']} | {x['speakers']} | {top}{' …' if x['speakers'] > 6 else ''} |")
+    return L + [""]
+
+
+def conditions_section(d):
+    """The val timestamp conditions from src.eval_test --split val (best.pt), if present."""
+    got = [(cn, desc, read_json(d / f"eval_val_best_{cn}" / "metrics.json")) for cn, desc in VAL_CONDITIONS
+           if (d / f"eval_val_best_{cn}" / "metrics.json").exists()]
+    if not got:
+        return []
+    L = ["## Validation under the timestamp conditions (best.pt)", "",
+         "| Condition | Top-1 | Top-5 | Macro precision | Macro recall | Macro F1 |", "|---|---:|---:|---:|---:|---:|"]
+    for cn, desc, m in got:
+        L.append(f"| {desc} | {m['top1']:.2%} | {m['top5']:.2%} | {m['macro_precision']:.2%} | {m['macro_recall']:.2%} | "
+                 f"{m['macro_f1']:.2%} |")
+    span = got[0][2].get("assumed_span")
+    if span:
+        L += ["", f"Average span = mean start / end of the {span['n_train']:,} train clips of this split: "
+                  f"{span['start']:.4f} s / {span['end']:.4f} s."]
+    return L + [""]
+
+
 def report(d, reports_root):
     r, log = collect(d)
     meta_init = read_json(d / "config.json")["model"]["loaded_from"]
@@ -118,8 +161,10 @@ def report(d, reports_root):
         w = csv.DictWriter(f, fieldnames=list(r)); w.writeheader(); w.writerow(r)
     plot(out, r, log)
     rev = read_json(d / "revisions.json")
+    split = read_json(d / "config.json")["config"]["split"]
     md = [f"# {TITLE[EXP]}", "",
-          f"Official split, {r['n_train']:,} train clips, {r['n_val']:,} validation clips. Test set held out.",
+          f"{'Official' if split == 'official' else 'Speaker-independent'} split, {r['n_train']:,} train clips, "
+          f"{r['n_val']:,} validation clips. Test set held out.",
           f"Word-centred windows, initialised from `{meta_init}`.", *describe(d), "",
           f"Seed {r['seed']}, {r['epochs']} epochs, batch {r['batch_size']}, lr {r['lr']:g}, dropout {r['dropout']}, "
           f"weight decay {r['weight_decay']}, mixup {r['mixup_alpha']}, label smoothing {r['label_smoothing']}.", "",
@@ -133,6 +178,7 @@ def report(d, reports_root):
           f"- {r['params']:,} parameters, {r['gpu']}, {r['resumes']} resumes. Logged epochs took "
           f"{r['total_min']:.1f} min excluding checkpoint writes and final evaluation.", "",
           f"![curves]({EXP}_full_curves.png)", "",
+          *split_section(d), *conditions_section(d),
           "Training uses mixup and label smoothing. Validation uses clean centre crops and plain cross-entropy.", "",
           f"Run `{d.name}` · initial project commit `{rev['project']}` · TCN `{rev['tcn']}`", ""]
     (out / f"{EXP}_full.md").write_text("\n".join(md), encoding="utf-8")
@@ -143,9 +189,13 @@ def report(d, reports_root):
     with ZipFile(tmp, "w", ZIP_DEFLATED) as z:
         for name in ("config.json", "summary.json", "train_log.csv", "data_indices.npz", "revisions.json"):
             z.write(d / name, name)
-        for name in ("teacher_logits_info.json", "teacher_revision.json"):  # E4 / E5 only
+        for name in ("teacher_logits_info.json", "teacher_revision.json", "split_counts.json"):  # E4/E5/speaker only
             if (d / name).exists():
                 z.write(d / name, name)
+        for cn, _ in VAL_CONDITIONS:  # src.eval_test --split val outputs, if they were run
+            for name in ("metrics.json", "per_word_accuracy.csv", "confused_pairs.csv", "confusion_matrix.png"):
+                if (d / f"eval_val_best_{cn}" / name).exists():
+                    z.write(d / f"eval_val_best_{cn}" / name, f"eval_val_best_{cn}/{name}")
         for name in ("metrics.json", "classification_report.txt", "confusion_matrix.csv", "confusion_matrix.png",
                      "per_word_accuracy.csv", "confused_pairs.csv"):
             z.write(d / "eval_val_best" / name, f"eval_val_best/{name}")

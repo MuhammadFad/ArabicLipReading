@@ -19,6 +19,17 @@ for f in frames.npy boundary.npy index.csv cache_info.json sorted_labels.txt aud
     fi
   elif [ "$f" != "audio.npy" ]; then echo "MISSING $DRIVE/cache/$f"; exit 1; fi
 done
+# Optional eval windows (src.eval_test / src.cv): EVAL_WINDOWS="speaker_val official_trainval" copies those
+# folders from $DRIVE/cache_eval/ to /content/cache_eval/ (paths.colab.yaml: cache_root/../cache_eval). Default: none.
+for w in ${EVAL_WINDOWS:-}; do
+  [ -f "$DRIVE/cache_eval/$w/info.json" ] || { echo "MISSING $DRIVE/cache_eval/$w (upload it from C:/lrwar/cache_eval/$w)"; exit 1; }
+  if [ -f "/content/cache_eval/$w/info.json" ] && [ "$(du -sb "/content/cache_eval/$w" | cut -f1)" = "$(du -sb "$DRIVE/cache_eval/$w" | cut -f1)" ]; then
+    echo "cache_eval/$w already local"
+  else
+    t0=$(date +%s); mkdir -p /content/cache_eval; rm -rf "/content/cache_eval/$w"
+    cp -r "$DRIVE/cache_eval/$w" /content/cache_eval/; echo "copied cache_eval/$w in $(( $(date +%s)-t0 )) s"
+  fi
+done
 if [ -d "$DRIVE/processed" ] && [ ! -d /content/processed ]; then
   t0=$(date +%s); cp -r "$DRIVE/processed" /content/processed; echo "copied processed/ in $(( $(date +%s)-t0 )) s"
 fi

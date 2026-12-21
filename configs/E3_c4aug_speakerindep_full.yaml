@@ -1,0 +1,11 @@
+# E3 + C4 augmentation on the SPEAKER-INDEPENDENT split (full): the E3_c4aug_full recipe (LRW video+boundary init,
+# boundary input, C27 boundary augmentation, C28 time shift +-3, no teacher), trained on
+# splits/split_speaker_independent.csv (val/test speaker clusters never appear in train). Selection on val only.
+# Run id E3_c4aug_speakerindep_speaker_s1_full (src.train always puts the split in the run id).
+base: E3_c4aug_full.yaml
+name: E3_c4aug_speakerindep
+split: speaker
+# C27 span = mean word start/end over the SPEAKER-split TRAIN rows (14,761 clips; never val/test speakers). It
+# differs from the official-train span (0.3287-0.7769 s) used by the official runs. Written out so src.train does not add it
+# to the saved config; src.full_check recomputes it. src.data.build_eval_windows --split speaker uses the same span.
+boundary_aug: {p: 0.5, p_fixed: 0.5, jitter_sec: 0.1, span: [0.3251345733351399, 0.7799994623670483]}

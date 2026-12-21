@@ -1,9 +1,10 @@
-"""Checks for the full runs E2, E3_c4aug, E4, E5, E5b and E2_c28 (same pattern as src.e1_full_check / src.e3_full_check, whose
+"""Checks for the full runs E2, E3_c4aug, E4, E5, E5b, E2_c28 and E3_c4aug_spk (speaker-independent split) (same pattern as src.e1_full_check / src.e3_full_check, whose
 cache and resume checks are reused unchanged). The notebook runs the model check; scripts/full_run.sh uses --prepare.
 
     python -X utf8 -m src.full_check --exp E5 --seed 1
     python -X utf8 -m src.full_check --exp E5 --seed 1 --prepare
     python -X utf8 -m src.full_check --exp E5 --seed 1 --run_id     # print the run id only
+    python -X utf8 -m src.full_check --exp E3_c4aug_spk --split_only # speaker split: disjointness + counts
 """
 import argparse
 import hashlib
@@ -35,16 +36,70 @@ EXPS = {
     "E2_c28": dict(config="configs/E2_c28_full.yaml", tag="full", time_shift=3, guard=True,
                    expect=dict(name="E2_c28", init="lrw_video", use_boundary=False, distill=None, boundary_aug=None,
                                **VISUAL)),
+    # Speaker-independent split (split_speaker_independent.csv): C4 recipe, span from the SPEAKER-split train rows.
+    "E3_c4aug_spk": dict(config="configs/E3_c4aug_speakerindep_full.yaml", tag="full", time_shift=3, split="speaker",
+                         expect=dict(name="E3_c4aug_speakerindep", init="lrw_boundary", use_boundary=True,
+                                     distill=None, boundary_aug=dict(BAUG, span=[0.3251345733351399, 0.7799994623670483]),
+                                     **VISUAL)),
 }
 KD_EXPS = ("E5", "E5b")
-SPAN_EXPS = ("E3_c4aug", "E5b")
+SPAN_EXPS = ("E3_c4aug", "E5b", "E3_c4aug_spk")
 TEACHER_SHA_PREFIX = "e579684f5123"  # the full E4 teacher's teacher_logits.npy (verified 2026-12-21, C32)
-COMMON = dict(split="official", num_classes=100, epochs=30, select="best", eval_every=1, eval_sets=["val"])
+COMMON = dict(num_classes=100, epochs=30, select="best", eval_every=1, eval_sets=["val"])
 KD = dict(alpha=0.5, T=4.0, teacher_seed=1)
 
 
+def split_of(exp):
+    return EXPS[exp].get("split", "official")
+
+
 def load(exp, seed):
-    return load_config(EXPS[exp]["config"], {"seed": seed, "split": "official", "eval_sets": ["val"]})
+    return load_config(EXPS[exp]["config"], {"seed": seed, "split": split_of(exp), "eval_sets": ["val"]})
+
+
+def split_assign(paths, split):
+    """clip -> train/val/test for the split file (official: the dataset's own folders, as in the cache index)."""
+    import csv
+    if split == "official":
+        with open(paths["cache_root"] / "index.csv", encoding="utf-8-sig") as fh:
+            return {r["clip"]: r["official_split"] for r in csv.DictReader(fh)}
+    with open(paths["splits_root"] / "split_speaker_independent.csv", encoding="utf-8-sig") as fh:
+        return {r["clip"]: r["split"] for r in csv.DictReader(fh)}
+
+
+def check_speaker_split(paths, verbose=True):
+    """Speaker split: train/val/test speaker clusters must not overlap (asserted on the split file AND on the cache
+    rows used for training); prints and returns clip / word / speaker counts per part."""
+    import csv
+    from collections import Counter
+    with open(paths["splits_root"] / "split_speaker_independent.csv", encoding="utf-8-sig") as fh:
+        sp = list(csv.DictReader(fh))
+    with open(paths["cache_root"] / "index.csv", encoding="utf-8-sig") as fh:
+        rows = list(csv.DictReader(fh))
+    info = {r["clip"]: r for r in sp}
+    out = {}
+    for name, rr in (("split file", sp), ("cache rows", [dict(info[r["clip"]], word=r["word"]) for r in rows])):
+        spk = {p: {r["speaker_cluster"] for r in rr if r["split"] == p} for p in ("train", "val", "test")}
+        for a, b in (("train", "val"), ("train", "test"), ("val", "test")):
+            both = spk[a] & spk[b]
+            assert not both, f"STOP: speaker clusters {sorted(both)} are in both {a} and {b} ({name})"
+        if name == "cache rows":
+            for p in ("train", "val", "test"):
+                rp = [r for r in rr if r["split"] == p]
+                words = Counter(r["word"] for r in rp)
+                assert len(words) == 100, f"STOP: speaker {p} covers {len(words)} words, not 100"
+                cl = Counter(int(r["speaker_cluster"]) for r in rp)
+                out[p] = dict(clips=len(rp), words=len(words), clips_per_word_min=min(words.values()),
+                              clips_per_word_median=float(np.median(list(words.values()))),
+                              clips_per_word_max=max(words.values()), speakers=len(cl),
+                              clips_per_speaker={str(k): v for k, v in sorted(cl.items(), key=lambda x: -x[1])})
+    if verbose:
+        print("speaker split: no speaker cluster is shared between train, val and test (split file and cache rows)")
+        for p, d in out.items():
+            print(f"  {p:5s} {d['clips']:6,} clips, {d['words']} words ({d['clips_per_word_min']}-"
+                  f"{d['clips_per_word_max']} clips/word, median {d['clips_per_word_median']:g}), {d['speakers']} "
+                  f"speaker clusters: " + ", ".join(f"{k}:{v}" for k, v in d["clips_per_speaker"].items()))
+    return out
 
 
 def run_id(exp, seed):
@@ -58,10 +113,14 @@ def check_config(exp, c):
             raise SystemExit(f"STOP: full {exp} needs {k}={v}, got {c.get(k)}")
     if int(c.get("aug", {}).get("time_shift_max", 0)) != EXPS[exp]["time_shift"]:
         raise SystemExit(f"STOP: full {exp} needs aug.time_shift_max={EXPS[exp]['time_shift']}")
-    if exp in SPAN_EXPS:  # the written-out span must be the mean official-TRAIN word span (never val/test)
+    if c.get("split") != split_of(exp):
+        raise SystemExit(f"STOP: full {exp} needs split={split_of(exp)}, got {c.get('split')}")
+    if exp in SPAN_EXPS:  # the written-out span must be the mean TRAIN word span of the run's split (never val/test)
         import csv  # plain csv, no torch import (the report imports this after matplotlib)
-        with open(load_paths()["cache_root"] / "index.csv", encoding="utf-8-sig") as fh:
-            tr = [r for r in csv.DictReader(fh) if r["official_split"] == "train"]
+        paths = load_paths()
+        assign = split_assign(paths, split_of(exp))
+        with open(paths["cache_root"] / "index.csv", encoding="utf-8-sig") as fh:
+            tr = [r for r in csv.DictReader(fh) if assign[r["clip"]] == "train"]
         span = [float(np.mean([float(r["start"]) for r in tr])), float(np.mean([float(r["end"]) for r in tr]))]
         if not np.allclose(span, c["boundary_aug"]["span"], rtol=0, atol=1e-9):
             raise SystemExit(f"STOP: boundary_aug.span {c['boundary_aug']['span']} != train mean span {span}")
@@ -117,12 +176,16 @@ def main():
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--prepare", action="store_true")
     ap.add_argument("--run_id", action="store_true")
+    ap.add_argument("--split_only", action="store_true", help="speaker split check + counts only")
     a = ap.parse_args()
     if a.run_id:
         print(run_id(a.exp, a.seed)); return
     cfg, paths = load(a.exp, a.seed), load_paths()
+    if a.split_only:
+        check_speaker_split(paths); return
     check_config(a.exp, cfg)
     i = check_cache(paths)
+    split_counts = check_speaker_split(paths) if split_of(a.exp) == "speaker" else None
     if a.exp == "E4":
         import csv
         with open(paths["cache_root"] / "index.csv", encoding="utf-8-sig") as fh:
@@ -138,6 +201,8 @@ def main():
             saved = dict(cfg, distill=dict(cfg["distill"], resolved_teacher_logits=str(teacher_path(cfg, paths)),
                                            dummy=False))
         prepare(paths, saved, d)  # cache/TCN/training-code revisions, Drive-sync and log/checkpoint consistency
+        if split_counts:
+            save_json(split_counts, d / "split_counts.json")
         if teacher:  # a resumed E5 must keep the teacher it started with
             tf = d / "teacher_revision.json"
             if tf.exists() and json.loads(tf.read_text(encoding="utf-8"))["sha256"] != teacher["sha256"]:
