@@ -115,7 +115,13 @@ def inspect_video(
                 duration, codec = _inspect_iso_bmff(media_file, size_bytes)
                 container = "MP4/MOV"
             elif signature.startswith(b"\x1a\x45\xdf\xa3"):
-                duration, codec = _inspect_webm(media_file, size_bytes)
+                try:
+                    duration, codec = _inspect_webm(media_file, size_bytes)
+                except VideoValidationError:
+                    fallback = _cv2_fallback_duration(video_path)
+                    if fallback is None:
+                        raise
+                    duration, codec = fallback, "WebM"
                 container = "WebM"
             else:
                 raise VideoValidationError(
@@ -336,6 +342,82 @@ def _read_ebml_float(media_file: BinaryIO, element: _EBMLElement) -> float:
     return struct.unpack(">f" if size == 4 else ">d", payload)[0]
 
 
+def _cv2_fallback_duration(path: Path) -> float | None:
+    """Read video duration via OpenCV when WebM EBML uses unknown_size/streaming."""
+    try:
+        import cv2
+    except ImportError:
+        return None
+    cap = cv2.VideoCapture(str(path))
+    if not cap.isOpened():
+        cap.release()
+        return None
+    fps = float(cap.get(cv2.CAP_PROP_FPS) or 0.0)
+    frames = float(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0.0)
+    if frames <= 0 or not math.isfinite(frames):
+        count = 0
+        while True:
+            ok, _ = cap.read()
+            if not ok:
+                break
+            count += 1
+        frames = float(count)
+    cap.release()
+    if frames <= 0:
+        return None
+    if fps <= 0 or not math.isfinite(fps):
+        fps = 25.0
+def _scan_webm_cluster_duration(
+    media_file: BinaryIO,
+    start: int,
+    end: int,
+    timecode_scale: int,
+) -> float | None:
+    """Estimate WebM duration from Cluster timecodes when Info.Duration is omitted.
+
+    Chromium/Edge MediaRecorder streams commonly omit the optional EBML Duration
+    header while still writing valid Cluster (0x1F43B675) timecodes (0xE7).
+    """
+    max_tc: int | None = None
+    last_step = 0
+    prev_tc: int | None = None
+    position = start
+    while position < end:
+        try:
+            el = _ebml_element_at(media_file, position, end)
+        except VideoValidationError:
+            break
+        if el.element_id == 0x1F43B675:  # Cluster
+            child_end = min(el.element_end, end)
+            cpos = el.payload_start
+            while cpos < child_end:
+                try:
+                    sub = _ebml_element_at(media_file, cpos, child_end)
+                except VideoValidationError:
+                    break
+                if sub.element_id == 0xE7:  # Timecode
+                    try:
+                        tc = _read_ebml_uint(media_file, sub)
+                        if prev_tc is not None and tc > prev_tc:
+                            last_step = tc - prev_tc
+                        prev_tc = tc
+                        max_tc = tc if max_tc is None else max(max_tc, tc)
+                    except VideoValidationError:
+                        pass
+                    break
+                if sub.unknown_size:
+                    break
+                cpos = sub.element_end
+        if el.unknown_size:
+            break
+        position = el.element_end
+    if max_tc is None or timecode_scale <= 0:
+        return None
+    # Add one cluster step (or 40ms default) so single-cluster clips are positive.
+    total_units = max_tc + (last_step if last_step > 0 else max(1, int(40_000_000 / timecode_scale)))
+    return total_units * timecode_scale / 1_000_000_000
+
+
 def _inspect_webm(media_file: BinaryIO, file_size: int) -> tuple[float, str]:
     segment = None
     for element in _ebml_children(media_file, 0, file_size):
@@ -370,11 +452,19 @@ def _inspect_webm(media_file: BinaryIO, file_size: int) -> tuple[float, str]:
         if element.unknown_size:
             break
 
-    if duration_units is None or timecode_scale <= 0:
-        raise VideoValidationError("The WebM file has no valid duration metadata.")
     if not video_codec:
         raise VideoValidationError("The selected WebM file has no supported video track.")
-    return duration_units * timecode_scale / 1_000_000_000, video_codec
+    if duration_units is not None and timecode_scale > 0:
+        return duration_units * timecode_scale / 1_000_000_000, video_codec
+    estimated = _scan_webm_cluster_duration(
+        media_file,
+        segment.payload_start,
+        segment.element_end,
+        timecode_scale,
+    )
+    if estimated is not None and math.isfinite(estimated) and estimated > 0:
+        return estimated, video_codec
+    raise VideoValidationError("The WebM file has no valid duration metadata.")
 
 
 def _read_webm_video_track(

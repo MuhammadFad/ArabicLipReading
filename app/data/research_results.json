@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "description": "Extensible registry of experimental results for the Shafah Research Dashboard. Only verified results should be entered here. Leave arrays empty when runs have not been imported yet.",
+  "published_references": [
+    {
+      "label": "Daou et al. (2025) — Visual-Only",
+      "experiment_type": "published_paper",
+      "split": "official_test",
+      "metric": "top1_accuracy",
+      "value": 0.8585,
+      "source": "Referenced in reports/pilot/pilot_C.md (Technologies 13(1):26, 2025)"
+    }
+  ],
+  "full_training_results": [],
+  "test_evaluations": [],
+  "cross_validation_results": []
+}

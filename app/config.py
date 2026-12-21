@@ -6,6 +6,35 @@ APP_DIR = Path(__file__).resolve().parent
 REPOSITORY_DIR = APP_DIR.parent
 STYLESHEET_PATH = APP_DIR / "assets" / "styles.css"
 MODEL_REGISTRY_PATH = APP_DIR / "data" / "models.json"
+VOCABULARY_PATH = APP_DIR / "data" / "vocabulary.json"
+RESEARCH_RESULTS_PATH = APP_DIR / "data" / "research_results.json"
+
+# External / optional runtime assets (never bundled into Git).
+ARABIC_CHECKPOINTS_DIR = Path(
+    os.environ.get("SHAFAH_MODELS_DIR", str(REPOSITORY_DIR / "checkpoints" / "arabic"))
+)
+HF_MODEL_REPO = os.environ.get("SHAFAH_HF_MODEL_REPO", "").strip() or None
+SHAPE_PREDICTOR_PATH = Path(
+    os.environ.get(
+        "SHAFAH_SHAPE_PREDICTOR",
+        str(REPOSITORY_DIR / "third_party" / "lrwar" / "data" / "shape_predictor_68_face_landmarks.dat"),
+    )
+)
+MEAN_FACE_PATH = Path(
+    os.environ.get(
+        "SHAFAH_MEAN_FACE",
+        str(REPOSITORY_DIR / "third_party" / "lrwar" / "data" / "mean_face_landmarks.txt"),
+    )
+)
+
+# Preprocessing constants matching training parity (src/data/dataset.py & pilot_C.md).
+DEFAULT_FPS = 25.0
+WINDOW_FRAMES = 29
+MOUTH_SIZE = 96
+CROP_SIZE = 88
+NORM_MEAN = 0.421
+NORM_STD = 0.165
+MEAN_WORD_SPAN_SECONDS = (0.329, 0.777)
 
 APP_NAME = "Shafah"
 ARABIC_NAME = "شفاه"
@@ -44,7 +73,7 @@ SIMULATED_INFERENCE_ENABLED = DEVELOPMENT_MODE and _environment_flag(
     DEVELOPMENT_MODE,
 )
 
-SERVER_NAME = "127.0.0.1"
+SERVER_NAME = os.environ.get("SHAFAH_SERVER_NAME", "127.0.0.1")
 SERVER_PORT = _environment_port("SHAFAH_SERVER_PORT", 7860)
 SHARE = False
 

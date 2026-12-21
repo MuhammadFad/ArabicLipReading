@@ -4,8 +4,10 @@ from pathlib import Path
 
 from app import config
 from app.components.lip_reader_callbacks import MODE_CUSTOM, MODE_DATASET, MODEL_REGISTRY
+from app.services.inference import real_inference_status
 from app.services.mock_comparison import MockComparison, run_mock_comparison
 from app.services.mock_inference import MockPrediction, MockInferenceUnavailable
+from app.services.real_comparison import run_real_comparison
 from app.services.video import (
     inspect_video,
     resolve_video_path,
@@ -230,9 +232,14 @@ def render_comparison(result: MockComparison) -> str:
             "Review the model statuses above and try again.</td></tr>"
         )
 
+    banner = (
+        '<div class="simulation-label">SIMULATED UI OUTPUT · NOT RESEARCH FINDINGS</div>'
+        if result.get("simulated", True)
+        else '<div class="simulation-label">REAL PYTORCH INFERENCE OUTPUT</div>'
+    )
     return (
         '<section class="comparison-results" aria-live="polite">'
-        '<div class="simulation-label">SIMULATED UI OUTPUT · NOT RESEARCH FINDINGS</div>'
+        f"{banner}"
         f'<div class="agreement-banner {agreement_class}" role="status">{agreement_text}</div>'
         '<p class="comparison-caveat">Agreement and confidence are descriptive only; '
         "neither indicates correctness or research performance.</p>"
@@ -257,11 +264,16 @@ def compare_models(
     selected_models: list[str] | None,
 ) -> tuple[str, str, MockComparison | None]:
     """Validate shared Lip Reader input and return an explicitly simulated comparison."""
-    if not config.SIMULATED_INFERENCE_ENABLED:
-        message = "Simulated inference is disabled; real model comparison is not available."
-        return empty_comparison_html(), _error_html(message), None
     if not selected_models:
         message = "Select at least one model to compare."
+        return empty_comparison_html(), _error_html(message), None
+    live = real_inference_status(MODEL_REGISTRY)
+    any_real = any(live.get(mid, {}).get("available") for mid in selected_models)
+    if not any_real and not config.SIMULATED_INFERENCE_ENABLED:
+        message = (
+            "Simulated inference is disabled and no selected model has verified "
+            "Arabic-trained weights and preprocessing ready."
+        )
         return empty_comparison_html(), _error_html(message), None
 
     video_reference = dataset_video if mode == MODE_DATASET else custom_video
@@ -272,13 +284,21 @@ def compare_models(
             video_state,
             timing,
         )
-        comparison = run_mock_comparison(
-            path,
-            selected_models,
-            normalized_timing,
-            MODEL_REGISTRY,
-            enabled=True,
-        )
+        if any_real:
+            comparison = run_real_comparison(
+                path,
+                selected_models,
+                normalized_timing,
+                MODEL_REGISTRY,
+            )
+        else:
+            comparison = run_mock_comparison(
+                path,
+                selected_models,
+                normalized_timing,
+                MODEL_REGISTRY,
+                enabled=True,
+            )
     except (ValueError, MockInferenceUnavailable) as exc:
         return empty_comparison_html(), _error_html(str(exc)), None
 

@@ -1,0 +1,12 @@
+# Optional dependencies for real video preprocessing and PyTorch inference.
+# Core UI-only development only requires app/requirements.txt.
+-r requirements.txt
+numpy>=1.26
+Pillow>=10.0
+torch>=2.2
+opencv-python-headless>=4.9
+dlib>=19.24
+scikit-image>=0.22
+huggingface_hub>=0.24
+# Uncomment when deploying to Hugging Face ZeroGPU:
+# spaces>=0.30

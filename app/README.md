@@ -2,141 +2,61 @@
 
 **Arabic Visual Speech Recognition**
 
-## Purpose and phase
+Shafah is a modular Gradio research application for Arabic word-level lip reading across 100 classes (`sorted_labels.txt`), with four tabs: **Lip Reader**, **Compare Models**, **Research**, and **Vocabulary**.
 
-Shafah is an academic research demonstration for Arabic word-level visual speech
-recognition. Phase 2 adds the Lip Reader workflow: custom video upload and webcam
-recording, video validation and playback, model selection, word timing, and a clearly
-marked development-only simulated prediction. Phase 3 adds multi-model comparison
-using that shared video and timing state, with deterministic mock outputs. Research
-and Vocabulary remain visual foundations.
+## Key features
 
-The simulation does not inspect video pixels, represent a trained model, or create
-research results. No Arabic-trained checkpoint is currently verified for real inference.
+- **Lip Reader & Compare Models**: Video upload/webcam input, container validation (MP4/MOV, WebM), shared session state, word-timing controls (automatic, manual non-destructive, annotated dataset examples), explicit simulated mode, and genuine PyTorch inference hooks with animated mouth-crop previews.
+- **Vocabulary Explorer**: Self-contained 100-class Arabic vocabulary (`app/data/vocabulary.json`) preserving exact `sorted_labels.txt` order (indices 0–99), with diacritic-insensitive Arabic, vocalised, transliteration, English, and index search.
+- **Research Dashboard**: Dependency-free SVG charts and tables built strictly from genuine repository reports under `reports/` plus the extensible `app/data/research_results.json` manifest (pilot validation, published paper reference, full training, test, and CV clearly separated).
+- **Preprocessing (`app/services/preprocessing.py`)**: Training-parity 29-frame windowing, 96→88 centre crop, `(x/255 - 0.421) / 0.165` normalization, non-zero boundary vectors, motion-based interval estimation, and `MouthCropper` integration when `cv2`/`dlib` + landmark assets are present.
+- **Real Inference (`app/services/inference.py`)**: Supports `E_Baseline`, `E1`, `E2`, `E3`, and `E5` (`E4` audio teacher excluded). Automatically selects CUDA when available with CPU fallback. Rejects English LRW initialization weights as Arabic classifiers and never silently substitutes simulated predictions for real inference.
 
-## Structure
-
-```text
-app/
-├── __init__.py
-├── app.py
-├── config.py
-├── requirements.txt
-├── README.md
-├── assets/
-│   └── styles.css
-├── components/
-│   ├── __init__.py
-│   ├── header.py
-│   ├── lip_reader.py
-│   ├── lip_reader_callbacks.py
-│   ├── comparison.py
-│   ├── comparison_callbacks.py
-│   ├── research.py
-│   └── vocabulary.py
-├── data/
-│   └── models.json
-└── services/
-    ├── __init__.py
-    ├── model_registry.py
-    ├── mock_comparison.py
-    ├── mock_inference.py
-    └── video.py
-```
-
-`app.py` assembles the Blocks interface and shares Lip Reader video/timing components
-with Compare Models. Session-scoped callbacks clear stale comparisons when shared
-inputs or model selections change. The comparison service isolates expected
-model-specific failures so successful results remain visible. Model definitions in
-`data/models.json` are based on the repository configs:
-E_Baseline is distinct from E1, E3/E5 require boundary input, and E4 remains the audio
-teacher rather than a selectable visual model. Every listed model is unavailable for
-real inference until an Arabic-trained checkpoint is verified.
-
-## Environment setup
-
-Use Python 3.10 or later in an isolated frontend virtual environment; the existing
-research environment is not required.
-
-### Windows PowerShell
+## Local development launch
 
 ```powershell
-py -3.13 -m venv "$env:USERPROFILE\.venvs\shafah"
-& "$env:USERPROFILE\.venvs\shafah\Scripts\python.exe" -m pip install -r app\requirements.txt
-```
-
-### macOS or Linux
-
-```bash
-python3 -m venv "$HOME/.venvs/shafah"
-"$HOME/.venvs/shafah/bin/python" -m pip install -r app/requirements.txt
-```
-
-The direct dependency remains pinned to Gradio 6.34.0. Video container metadata is
-validated using the Python standard library; no Torch, dlib, ffmpeg, CUDA, or training
-dependencies are required.
-
-## Launch locally
-
-From the repository root, activate the Shafah environment and run:
-
-```powershell
-python -m app.app
-```
-
-Or invoke the environment directly:
-
-```powershell
+# Activate the Shafah venv and launch from repository root
 & "$env:USERPROFILE\.venvs\shafah\Scripts\python.exe" -m app.app
 ```
 
-The server binds to `127.0.0.1:7860`. Public Gradio sharing is disabled.
-If that port is occupied, set `SHAFAH_SERVER_PORT` to an available local port before
-launching (for example, `7861`).
+Default URL: `http://127.0.0.1:7860` (override with `SHAFAH_SERVER_PORT`).
 
-## Development controls
-
-- `SHAFAH_DEVELOPMENT_MODE` defaults to `true`. Setting it to `false` disables the
-  simulated inference path.
-- `SHAFAH_ENABLE_SIMULATED_INFERENCE` defaults to the development-mode value. Set it
-  to `false` to disable mock predictions while leaving development mode on. Enabling
-  this variable cannot enable simulation outside development mode.
-- Custom uploads accept supported MP4/MOV and WebM video content, up to 100 MB and
-  15 seconds. The browser video player must also support the video's codec.
-- The development mock does not read video or audio content. If an uploaded file
-  contains audio, it is retained only with the temporary video and is not used.
-- Automatic timing uses a one-second interval centred in the clip (or the full clip
-  when shorter). This is only a provisional timing heuristic, not speech activity
-  detection. Manual start/end values only describe a word interval and never trim or
-  alter the video.
-- No dataset examples are configured. To add an approved local example, add an entry
-  to `DATASET_EXAMPLES` in `config.py` with `example_id`, `video_path`, `display_name`,
-  `arabic_ground_truth`, `word_start_time`, and `word_end_time`. Do not copy or
-  redistribute dataset recordings.
-- Gradio holds uploads in its temporary cache. Cache cleanup runs every 10 minutes
-  and removes files older than one hour; Reset clears the current session's UI state.
-
-### Disable simulated predictions (PowerShell)
+To run unit tests:
 
 ```powershell
-$env:SHAFAH_ENABLE_SIMULATED_INFERENCE = "false"
-python -m app.app
+& "$env:USERPROFILE\.venvs\shafah\Scripts\python.exe" -m unittest discover -s app/tests -v
 ```
 
-## Limitations
+## Connecting real models & preprocessing
 
-- The mock service returns deterministic model-specific illustrative words and
-  probabilities. Both prediction views are explicitly labelled simulated and state
-  that outputs are not derived from the uploaded video or research findings. Results
-  are session-local and are not saved as research data.
-- No real model loading, facial landmark extraction, mouth cropping, speech activity
-  detection, boundary tensor construction, or model-specific video preprocessing is
-  implemented.
-- E1/E2 can use timing to position a future 29-frame window; they do not consume an
-  explicit boundary channel. E3/E5 will require one when a real preprocessing service
-  is added.
-- Dataset Demo is unavailable until approved annotated examples are configured.
-- Research and Vocabulary remain visual shells; no experimental metrics or vocabulary
-  entries are loaded. Model comparisons are simulated and do not measure model quality.
-- Webcam access depends on browser permissions and available hardware. Browser playback
-  depends on codec support.
+Install optional inference dependencies:
+
+```powershell
+pip install -r app/requirements-inference.txt
+```
+
+Set environment variables (never hardcode credentials):
+
+- `SHAFAH_MODELS_DIR`: folder containing `<MODEL_ID>.pt` or `<MODEL_ID>/best.pt` (default: `checkpoints/arabic`)
+- `SHAFAH_CKPT_E_BASELINE`, `SHAFAH_CKPT_E1`, `SHAFAH_CKPT_E2`, `SHAFAH_CKPT_E3`, `SHAFAH_CKPT_E5`: explicit per-model checkpoint paths
+- `SHAFAH_HF_MODEL_REPO`: Hugging Face Model Hub repo hosting trained Arabic weights (set `HF_TOKEN` if private)
+- `SHAFAH_SHAPE_PREDICTOR` / `SHAFAH_MEAN_FACE`: paths to `shape_predictor_68_face_landmarks.dat` and `mean_face_landmarks.txt`
+- `SHAFAH_ENABLE_SIMULATED_INFERENCE=false`: disable simulated fallback
+
+## Updating research results
+
+Append verified runs to `full_training_results`, `test_evaluations`, or `cross_validation_results` in `app/data/research_results.json`. Pilot C/D charts automatically read CSV files under `reports/pilot/`.
+
+## Curated dataset demos
+
+Add approved, locally available entries to `DATASET_EXAMPLES` in `app/config.py` with `example_id`, `video_path`, `display_name`, `arabic_ground_truth`, `word_start_time`, and `word_end_time`. Do not commit or redistribute LRW-AR recordings.
+
+## Hugging Face Spaces deployment
+
+Deployment artifacts live under `app/`:
+
+- `app/space_app.py`: Space entry point (CPU-compatible, binds `0.0.0.0:7860`).
+- `app/deploy/HF_SPACE_README.md`: Space YAML card and licensing notes.
+- `app/deploy/hf_spaces_workflow.yml`: GitHub Actions workflow template (copy to `.github/workflows/deploy_hf_space.yml` and configure `HF_TOKEN` secret + `HF_SPACE_ID` variable).
+
+Git-ignored assets (`LRW-AR/`, `checkpoints/`, `third_party/`, `sp.bz2`) are excluded from deployment uploads.

@@ -1,4 +1,5 @@
 """Session-scoped Lip Reader callbacks and prediction-state rendering."""
+import base64
 import html
 import math
 from pathlib import Path
@@ -7,6 +8,11 @@ from typing import Any
 import gradio as gr
 
 from app import config
+from app.services.inference import (
+    RealInferenceUnavailable,
+    real_inference_status,
+    run_real_inference,
+)
 from app.services.mock_inference import (
     MockInferenceUnavailable,
     MockPrediction,
@@ -81,6 +87,7 @@ def _timing_feedback_html(
     interval: tuple[float, float] | None,
     source: str | None,
     *,
+    duration: float | None = None,
     message: str | None = None,
 ) -> str:
     if message:
@@ -96,26 +103,44 @@ def _timing_feedback_html(
         "automatic": "Provisional centre estimate · not speech activity detection",
         "manual": "Manual interval · metadata only; the video is unchanged",
     }
+    timeline = ""
+    if duration and duration > 0:
+        left_pct = max(0.0, min(100.0, (start_time / duration) * 100.0))
+        width_pct = max(1.0, min(100.0 - left_pct, ((end_time - start_time) / duration) * 100.0))
+        timeline = (
+            '<div style="margin-top:8px;position:relative;height:10px;border-radius:999px;'
+            'background:rgba(148,163,184,0.2);overflow:hidden;" aria-hidden="true">'
+            f'<div style="position:absolute;left:{left_pct:.2f}%;width:{width_pct:.2f}%;'
+            'height:100%;background:linear-gradient(90deg,#38bdf8,#818cf8);border-radius:999px;"></div>'
+            "</div>"
+            '<div style="display:flex;justify-content:space-between;font-size:11px;'
+            'color:#94a3b8;margin-top:3px;font-family:monospace;">'
+            f"<span>0.000 s</span>"
+            f"<span style='color:#38bdf8;'>Start {start_time:.3f} s → End {end_time:.3f} s</span>"
+            f"<span>{duration:.3f} s</span></div>"
+        )
     return (
-        '<div class="timing-feedback" role="status">'
+        '<div class="timing-feedback" role="status" style="flex-direction:column;align-items:stretch;">'
+        '<div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;">'
         f"<span>{html.escape(labels[source])}</span>"
         '<span class="timing-values" dir="ltr">'
-        f"{start_time:.3f} s — {end_time:.3f} s</span>"
+        f"{start_time:.3f} s — {end_time:.3f} s</span></div>"
+        f"{timeline}"
         "</div>"
     )
 
 
 def model_description(model_id: str) -> str:
-    """Build the model selector note from the validated metadata registry."""
+    """Build the model selector note from metadata and live checkpoint status."""
     model = MODEL_REGISTRY.get(model_id)
     if model is None:
         return "Select a model."
     boundary = "required" if model["requires_boundary_input"] else "not required"
-    availability = (
-        "Arabic checkpoint verified"
-        if model["real_inference_available"]
-        else "No Arabic-trained checkpoint verified"
-    )
+    live = real_inference_status(MODEL_REGISTRY).get(model_id, {})
+    if live.get("available"):
+        availability = f"Real inference ready ({Path(live['checkpoint_path']).name})"
+    else:
+        availability = "No verified Arabic checkpoint available"
     simulation = (
         "Selectable for illustrative simulation"
         if model["selectable_for_mock"]
@@ -177,9 +202,12 @@ def _can_predict(
     timing: dict[str, object] | None,
     video_state: dict[str, object] | None,
 ) -> bool:
-    if not config.SIMULATED_INFERENCE_ENABLED or not timing or not video_state:
+    if not timing or not video_state:
         return False
     if model_id not in MODEL_REGISTRY:
+        return False
+    real_ready = real_inference_status(MODEL_REGISTRY).get(model_id, {}).get("available", False)
+    if not real_ready and not config.SIMULATED_INFERENCE_ENABLED:
         return False
     expected_mode = MODE_CUSTOM if mode == MODE_CUSTOM else MODE_DATASET
     if video_state.get("mode") != expected_mode:
@@ -367,7 +395,7 @@ def _video_change_outputs(
         timing,
         *_interval_updates(duration, interval),
         _duration_html(duration),
-        _timing_feedback_html(interval, source if interval else None),
+        _timing_feedback_html(interval, source if interval else None, duration=duration),
         empty_prediction_html(),
         _error_html(error, title="Video validation") if error else "",
         None,
@@ -505,7 +533,7 @@ def change_timing_source(
         gr.update(visible=visible_manual),
         *_interval_updates(duration, interval),
         timing,
-        _timing_feedback_html(interval, source, message=error),
+        _timing_feedback_html(interval, source, duration=duration, message=error),
         empty_prediction_html(),
         _error_html(error, title="Word timing") if error else "",
         None,
@@ -608,6 +636,7 @@ def _manual_timing_outputs(
         _timing_feedback_html(
             interval,
             "manual" if interval else None,
+            duration=duration,
             message=error,
         ),
         empty_prediction_html(),
@@ -724,6 +753,32 @@ def _render_prediction(result: MockPrediction) -> str:
             "<span>Illustrative only · not derived from the uploaded video</span>"
             "</div>"
         )
+        confidence_note = "illustrative confidence · not a correctness guarantee"
+        runtime_note = "(simulated service)"
+        top_heading = "Top five illustrative classes"
+    else:
+        device = html.escape(str(result.get("device", "cpu")))
+        confidence_note = f"model softmax confidence · {device}"
+        runtime_note = f"(real PyTorch inference · {device})"
+        top_heading = "Top five predicted classes"
+
+    preview_ref = result.get("mouth_preview_reference")
+    if preview_ref and Path(str(preview_ref)).is_file():
+        encoded = base64.b64encode(Path(str(preview_ref)).read_bytes()).decode("ascii")
+        mouth_preview_html = (
+            '<div style="padding:10px;text-align:center;">'
+            f'<img src="data:image/gif;base64,{encoded}" '
+            'alt="Extracted mouth-region crop sequence" '
+            'style="max-width:220px;border-radius:8px;border:1px solid rgba(148,163,184,0.25);"/>'
+            "</div>"
+        )
+    else:
+        mouth_preview_html = (
+            '<div class="mouth-preview-empty" role="status">'
+            "Mouth preview is generated when real video preprocessing runs."
+            "</div>"
+        )
+
     return (
         '<section class="prediction-state result-prediction" aria-live="polite">'
         f"{simulated_badge}"
@@ -735,7 +790,7 @@ def _render_prediction(result: MockPrediction) -> str:
         f"{html.escape(result['english_translation'])}</div>"
         '<div class="result-confidence">'
         f'<strong>{result["confidence"]:.1%}</strong>'
-        "<span>illustrative confidence · not a correctness guarantee</span>"
+        f"<span>{confidence_note}</span>"
         "</div>"
         "</div>"
         '<div class="result-detail-grid">'
@@ -744,16 +799,14 @@ def _render_prediction(result: MockPrediction) -> str:
         f"{html.escape(model['display_name'])}</strong></div>"
         '<div class="result-detail"><span>Processing time</span>'
         f'<strong dir="ltr">{result["processing_time_seconds"] * 1000:.2f} ms '
-        "(simulated service)</strong></div>"
+        f"{runtime_note}</strong></div>"
         "</div>"
-        '<div class="top-five-heading"><h3>Top five illustrative classes</h3>'
-        "<span>Probabilities sum to 100%</span></div>"
+        f'<div class="top-five-heading"><h3>{top_heading}</h3>'
+        "<span>Top-5 probabilities shown</span></div>"
         f'<div class="top-five-list">{"".join(top_rows)}</div>'
         '<details class="mouth-preview-details">'
         "<summary>Mouth-region preview</summary>"
-        '<div class="mouth-preview-empty" role="status">'
-        "Unavailable until video preprocessing is implemented."
-        "</div></details>"
+        f"{mouth_preview_html}</details>"
         "</section>"
     )
 
@@ -819,14 +872,29 @@ def predict_word(
         gr.update(interactive=False),
     )
     try:
-        result = run_mock_inference(
-            video_path,
-            model_id,
-            timing or {},
-            MODEL_REGISTRY,
-            enabled=config.SIMULATED_INFERENCE_ENABLED,
-        )
-    except (MockInferenceUnavailable, VideoValidationError, ValueError) as exc:
+        live = real_inference_status(MODEL_REGISTRY).get(model_id, {})
+        if live.get("available"):
+            result = run_real_inference(
+                video_path,
+                model_id,
+                timing or {},
+                MODEL_REGISTRY,
+                create_preview=True,
+            )
+        elif config.SIMULATED_INFERENCE_ENABLED:
+            result = run_mock_inference(
+                video_path,
+                model_id,
+                timing or {},
+                MODEL_REGISTRY,
+                enabled=True,
+            )
+        else:
+            reasons = "; ".join(live.get("reasons", [])) or "no verified Arabic checkpoint"
+            raise RealInferenceUnavailable(
+                f"Real inference is unavailable for {model_id}: {reasons}."
+            )
+    except (RealInferenceUnavailable, MockInferenceUnavailable, VideoValidationError, ValueError) as exc:
         yield (
             empty_prediction_html(),
             _error_html(str(exc), title="Prediction unavailable"),

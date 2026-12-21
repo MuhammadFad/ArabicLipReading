@@ -169,7 +169,18 @@ def build_lip_reader() -> VideoInputContext:
                 elem_id="lip-reader-model-summary",
                 elem_classes="model-summary",
             )
-            if config.SIMULATED_INFERENCE_ENABLED:
+            _any_real_ready = any(
+                s.get("available")
+                for s in callbacks.real_inference_status(callbacks.MODEL_REGISTRY).values()
+            )
+            if _any_real_ready:
+                gr.HTML(
+                    '<div class="simulation-availability" role="note">'
+                    "<strong>Real PyTorch inference enabled</strong>"
+                    "<span>Verified Arabic-trained checkpoints are connected.</span></div>",
+                    elem_id="simulation-availability",
+                )
+            elif config.SIMULATED_INFERENCE_ENABLED:
                 gr.HTML(
                     '<div class="simulation-availability" role="note">'
                     "<strong>Development simulation enabled</strong>"
@@ -187,8 +198,8 @@ def build_lip_reader() -> VideoInputContext:
                 )
 
             with gr.Accordion(
-                "Word timing · advanced settings",
-                open=False,
+                "Word timing · set flags while viewing video",
+                open=True,
                 elem_id="word-timing-accordion",
             ):
                 timing_source = gr.Radio(
@@ -208,6 +219,11 @@ def build_lip_reader() -> VideoInputContext:
                     visible=False,
                     elem_classes="manual-timing-group",
                 ) as manual_timing_group:
+                    gr.Markdown(
+                        "Pause or scrub the video player above at the exact frame, then click "
+                        "**Set Start** or **Set End** to place the flag at that timestamp.",
+                        elem_classes="timing-caption",
+                    )
                     with gr.Row(elem_classes="timing-control-row"):
                         with gr.Column(elem_classes="timing-control"):
                             start_slider = gr.Slider(
@@ -230,6 +246,19 @@ def build_lip_reader() -> VideoInputContext:
                                 interactive=False,
                                 elem_id="word-start-number",
                             )
+                            with gr.Row():
+                                set_start_btn = gr.Button(
+                                    "Set Start from video",
+                                    size="sm",
+                                    variant="secondary",
+                                    elem_id="set-start-from-video",
+                                )
+                                seek_start_btn = gr.Button(
+                                    "Jump to Start",
+                                    size="sm",
+                                    variant="secondary",
+                                    elem_id="seek-start-video",
+                                )
                         with gr.Column(elem_classes="timing-control"):
                             end_slider = gr.Slider(
                                 minimum=0,
@@ -251,6 +280,19 @@ def build_lip_reader() -> VideoInputContext:
                                 interactive=False,
                                 elem_id="word-end-number",
                             )
+                            with gr.Row():
+                                set_end_btn = gr.Button(
+                                    "Set End from video",
+                                    size="sm",
+                                    variant="secondary",
+                                    elem_id="set-end-from-video",
+                                )
+                                seek_end_btn = gr.Button(
+                                    "Jump to End",
+                                    size="sm",
+                                    variant="secondary",
+                                    elem_id="seek-end-video",
+                                )
                     gr.Markdown(
                         "The selected interval is timing metadata only; the uploaded video "
                         "is not trimmed, overwritten, or modified.",
@@ -554,6 +596,109 @@ def build_lip_reader() -> VideoInputContext:
         ],
         cancels=[predict_event],
         show_progress="hidden",
+    )
+
+    _read_video_time_js = """
+    (curVal, otherVal, duration, videoState, mode, customVideo, datasetVideo, modelId) => {
+      const containerId = mode === "Dataset Demo" ? "dataset-video-preview" : "custom-video-input";
+      const vid = document.querySelector(`#${containerId} video`);
+      if (vid && Number.isFinite(vid.currentTime)) {
+        return [Number(vid.currentTime.toFixed(3)), otherVal, duration, videoState, mode, customVideo, datasetVideo, modelId];
+      }
+      return [curVal, otherVal, duration, videoState, mode, customVideo, datasetVideo, modelId];
+    }
+    """
+    _read_video_end_js = """
+    (startVal, curEnd, duration, videoState, mode, customVideo, datasetVideo, modelId) => {
+      const containerId = mode === "Dataset Demo" ? "dataset-video-preview" : "custom-video-input";
+      const vid = document.querySelector(`#${containerId} video`);
+      if (vid && Number.isFinite(vid.currentTime)) {
+        return [startVal, Number(vid.currentTime.toFixed(3)), duration, videoState, mode, customVideo, datasetVideo, modelId];
+      }
+      return [startVal, curEnd, duration, videoState, mode, customVideo, datasetVideo, modelId];
+    }
+    """
+    _seek_video_js = """
+    (targetTime, mode) => {
+      const containerId = mode === "Dataset Demo" ? "dataset-video-preview" : "custom-video-input";
+      const vid = document.querySelector(`#${containerId} video`);
+      if (vid && Number.isFinite(Number(targetTime))) {
+        vid.pause();
+        vid.currentTime = Math.max(0, Number(targetTime));
+      }
+      return [];
+    }
+    """
+
+    set_start_btn.click(
+        fn=callbacks.change_manual_start,
+        inputs=[
+            start_slider,
+            end_slider,
+            duration_state,
+            video_state,
+            mode,
+            custom_video,
+            dataset_video,
+            model_selector,
+        ],
+        outputs=[
+            manual_timing_group,
+            start_slider,
+            start_number,
+            end_slider,
+            end_number,
+            timing_state,
+            timing_feedback,
+            prediction_content,
+            prediction_error,
+            prediction_state,
+            predict_button,
+        ],
+        js=_read_video_time_js,
+        cancels=[predict_event],
+        show_progress="hidden",
+    )
+    set_end_btn.click(
+        fn=callbacks.change_manual_end,
+        inputs=[
+            start_slider,
+            end_slider,
+            duration_state,
+            video_state,
+            mode,
+            custom_video,
+            dataset_video,
+            model_selector,
+        ],
+        outputs=[
+            manual_timing_group,
+            start_slider,
+            start_number,
+            end_slider,
+            end_number,
+            timing_state,
+            timing_feedback,
+            prediction_content,
+            prediction_error,
+            prediction_state,
+            predict_button,
+        ],
+        js=_read_video_end_js,
+        cancels=[predict_event],
+        show_progress="hidden",
+    )
+    seek_start_btn.click(
+        fn=None,
+        inputs=[start_slider, mode],
+        outputs=[],
+        js=_seek_video_js,
+    )
+    seek_end_btn.click(
+        fn=None,
+        inputs=[end_slider, mode],
+        outputs=[],
+        js=_seek_video_js,
     )
 
     remove_video_button.click(

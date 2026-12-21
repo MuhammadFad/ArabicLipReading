@@ -1,0 +1,54 @@
+# Copy to .github/workflows/deploy_hf_space.yml when ready to deploy.
+# Requires repository secret HF_TOKEN and variable HF_SPACE_ID (e.g. user/shafah).
+# Does NOT copy LRW-AR recordings, local checkpoints, or shape_predictor binaries.
+name: Sync Shafah to Hugging Face Spaces
+
+on:
+  workflow_dispatch:
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install huggingface_hub
+        run: python -m pip install --upgrade huggingface_hub
+
+      - name: Upload app bundle to HF Space
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_SPACE_ID: ${{ vars.HF_SPACE_ID }}
+        run: |
+          python - <<'EOF'
+          import os
+          from huggingface_hub import HfApi
+
+          token = os.environ["HF_TOKEN"]
+          repo_id = os.environ["HF_SPACE_ID"]
+          api = HfApi(token=token)
+          api.upload_folder(
+              folder_path=".",
+              repo_id=repo_id,
+              repo_type="space",
+              allow_patterns=[
+                  "app/**",
+                  "src/**",
+                  "configs/*.yaml",
+                  "reports/audit/audit_summary.json",
+                  "reports/speakers/split_summary.json",
+                  "reports/pilot/*.csv",
+              ],
+              ignore_patterns=[
+                  "**/__pycache__/**",
+                  "app/tests/**",
+                  "LRW-AR/**",
+                  "checkpoints/**",
+                  "third_party/**",
+                  "sp.bz2",
+                  "*.pt",
+                  "*.pth",
+              ],
+          )
+          EOF
