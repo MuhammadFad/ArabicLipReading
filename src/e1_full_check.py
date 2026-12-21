@@ -62,7 +62,8 @@ def prepare(paths, cfg, d):
     # Teammates can push reports and other experiments without changing E1.
     h = hashlib.sha256()
     for name in ["train", "evaluate", "common", "losses", "models/visual", "data/dataset"]:
-        h.update((PROJECT_ROOT / "src" / (name + ".py")).read_bytes())
+        # LF-normalised: a Windows checkout (core.autocrlf) has CRLF bytes for the same committed code as Colab
+        h.update((PROJECT_ROOT / "src" / (name + ".py")).read_bytes().replace(b"\r\n", b"\n"))
     rev = dict(project=revision(PROJECT_ROOT), tcn=revision(paths["third_party_tcn"]), train_sha256=h.hexdigest(),
                index_sha256=hashlib.sha256((cache / "index.csv").read_bytes()).hexdigest())
     d.mkdir(parents=True, exist_ok=True)
@@ -78,7 +79,8 @@ def prepare(paths, cfg, d):
     elif any(d.iterdir()):
         raise SystemExit(f"STOP: run files without revisions.json in {d}. Check Drive sync.")
     meta = d / "config.json"
-    if meta.exists() and json.loads(meta.read_text(encoding="utf-8"))["config"] != cfg:
+    sep = lambda c: dict(c, _config_file=str(c.get("_config_file")).replace("\\", "/"))  # Windows vs Colab paths
+    if meta.exists() and sep(json.loads(meta.read_text(encoding="utf-8"))["config"]) != sep(cfg):
         raise SystemExit(f"STOP: full E1 settings changed since {meta}. Restore the previous config.")
     log = d / "train_log.csv"
     epochs = []

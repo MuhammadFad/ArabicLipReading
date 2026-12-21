@@ -934,3 +934,247 @@ behaviour: the official full runs and their resume checks are unchanged (`src/tr
   test first.
 - Estimate: ~36 min/fold on a T4, ~3 h total.
 - 26 unit tests pass.
+
+**Full E3_c4aug_spk result, seed 1 (C39; Colab T4, 0 resumes; run `E3_c4aug_speakerindep_speaker_s1_full`).**
+- Source: the Colab console output and the report pasted by the user (2026-12-21).
+  - The local copy of `runs/E3_c4aug_speakerindep_speaker_s1_full/` is an older Drive snapshot: train_log to epoch
+    24, last.pt epoch 23, best.pt epoch 22, empty eval folders.
+  - It must be replaced with the finished Drive folder (and the results zip) before anything is computed from local
+    files.
+  - The notebook's saved outputs (`colab/E3_c4aug_spk_full_colab_done.ipynb`) were extracted verbatim to
+    `reports/results/E3_c4aug_speakerindep_speaker_s1_full/from_colab_notebook/`: console logs (all 30 epochs + the
+    three conditions), report md, curves, val confusion PNG.
+  - Nothing was recomputed: the local best.pt is epoch 22, not the run's epoch-28 best.pt.
+  - **Drive was full (user, 2026-12-21):** the writes after ~epoch 23–24 never reached Drive, even though the console
+    reported them. Lost: best.pt epoch 28, summary.json, the final train_log, the eval_val_best*/ files (per-word,
+    confusion CSV, predictions) and the results zip.
+  - What remains:
+    - the local folder = the last state Drive held (log to epoch 24, last.pt epoch 23, best.pt epoch 22 = 89.05 %
+      val);
+    - the notebook outputs.
+  - The numbers in this entry are real (printed by the run itself) but cannot be re-derived from saved files.
+  - No speaker-split test evaluation is possible for the epoch-28 model.
+- Speaker check on Colab: no shared cluster; train 14,761 / val 1,818 / test 2,104 clips (the C39 counts).
+- Training: 30 epochs, 101.1 min of logged epochs (188–238 s/epoch), 6,326 s with evaluation; peak 4.11 GB after
+  epoch 1.
+- Val top-1 by epoch:
+
+  | Epoch | 1 | 3 | 8 | 12 | 18 | 22 | 28 (best) | 30 |
+  |---|---:|---:|---:|---:|---:|---:|---:|---:|
+  | Val top-1 | 61.3 | 80.8 | 84.7 | 86.5 | 87.4 | 89.05 | **89.16** | 89.05 |
+
+  - There was a new best in the last 3 epochs, but the gain from epoch 22 to 28 is only +0.11 pp, so it has nearly
+    plateaued.
+- **Val on best.pt (epoch 28), speaker val = 3 unseen clusters, n = 1,818:**
+
+  | Condition | Top-1 | Top-5 | Macro P | Macro R | Macro F1 |
+  |---|---:|---:|---:|---:|---:|
+  | true boundary | **89.16** | 98.24 | 90.24 | 88.84 | 88.95 |
+  | average span (speaker-train span 0.3251–0.7800 s) | 86.41 | 96.53 | 87.38 | 86.14 | 85.96 |
+  | full clip + average span (no timestamps) | **85.75** | 96.81 | 86.73 | 85.41 | 85.23 |
+
+- **Against the same recipe on the official split** (E3_c4aug_full, official val, epoch 26):
+  - true boundary 95.57 → 89.16 (−6.4 pp);
+  - average span 94.23 → 86.41 (−7.8);
+  - full clip + average span 93.97 → 85.75 (−8.2).
+  - Reading: on speakers not seen in training, accuracy is ~6–8 pp lower. That gap is the speaker-overlap benefit in
+    the official split (official val/test share speakers with train).
+  - Caveats:
+    - different val sets (3 clusters vs the official val), one seed, clusters from face embeddings (P7);
+    - no significance test, because the val clips differ.
+- **Cost of not having timestamps:**
+  - speaker split −3.41 pp (89.16 → 85.75);
+  - official split −1.60 pp (95.57 → 93.97);
+  - so the boundary helps a little more on unseen speakers.
+- Test (speaker cluster 2, 2,104 clips) not evaluated.
+- Outputs (Drive):
+  - `runs/E3_c4aug_speakerindep_speaker_s1_full/`;
+  - `reports/results/E3_c4aug_speakerindep_speaker_s1_full/` (E3_c4aug_spk_full.md, curves, results zip);
+  - `reports/results/final_eval/summary_val.csv/.md`.
+
+### 2026-12-21 - E3_c4aug_spk finished on the laptop (resume after the Drive-full loss)
+
+**C41. Resume check (`src/e1_full_check.prepare`, used by every full run) made OS-independent.**
+- Why: resuming the Colab run on the laptop was refused twice, for reasons that are not real changes.
+  - (1) "training code changed": the Windows checkout (core.autocrlf=true) has CRLF bytes, Colab has LF.
+    - git shows no diff from the run's commit 2b9554b.
+    - LF-normalised, the hash equals the run's `train_sha256` 561a8708…
+  - (2) "settings changed": the only difference was `_config_file` `configs/…` vs `configs\…`.
+- Change:
+  - the code hash now LF-normalises CRLF before hashing;
+  - the config comparison normalises the `_config_file` path separator.
+- All Colab-started runs hashed LF files, so their stored hashes stay valid. Nothing else is relaxed: any real code,
+  config, cache-index or TCN change still stops a resume.
+- `src/train.py` is unchanged. 34 unit tests pass.
+
+**Laptop resume of `E3_c4aug_speakerindep_speaker_s1_full`.**
+- Starting state = the last state Drive held:
+  - train_log epochs 1–24; last.pt epoch 23; best.pt epoch 22 (val 89.05 %).
+  - The log row for epoch 24 was removed, because last.pt does not contain it.
+  - The original log and config are kept in `reports/results/E3_c4aug_speakerindep_speaker_s1_full/drive_snapshot/`.
+- Resume check: "resuming after epoch 23, best epoch 22".
+- Epochs 24–30 run on the RTX 4060 laptop: same config, RNG state restored from last.pt, then the three val
+  conditions and the report (`SEED=1 bash scripts/full_run.sh E3_c4aug_spk`).
+- **This is a different continuation from the lost Colab epochs 24–30** (different GPU, cudnn non-determinism), so
+  its numbers are reported separately below. The Colab numbers above stay as the record of the original run.
+
+**Laptop-finished result (seed 1; Colab epochs 1–23 + RTX 4060 epochs 24–30, 1 resume).**
+- Epochs 24–30 on the laptop: val top-1 88.12 / 88.61 / 88.50 / 88.78 / 88.45 / 88.17 / 88.39; 253 s/epoch.
+- No epoch beat 89.05 %, so **best.pt is still the Colab epoch-22 checkpoint**. This is a different model from the
+  lost Colab epoch-28 best.pt (89.16 %).
+- Run time: 30.5 min including evaluation.
+- **Val on best.pt (epoch 22), n = 1,818** (`src.eval_test --split val`, laptop):
+
+  | Condition | Top-1 | Top-5 | Macro F1 |
+  |---|---:|---:|---:|
+  | true boundary | **89.05** | 97.96 | 88.59 |
+  | average span | 85.86 | 96.70 | 85.28 |
+  | full clip + average span | **85.20** | 96.53 | 84.67 |
+
+- Against the lost Colab epoch-28 numbers (89.16 / 86.41 / 85.75): −0.11 / −0.55 / −0.55 pp, i.e. 2–10 clips of
+  1,818. That is within run-to-run noise (C-series seed gap 0.59 pp). The conclusions of the Colab entry are
+  unchanged:
+  - −6.5 / −8.4 / −8.8 pp against the official-split C4 run;
+  - −3.85 pp for losing the timestamps (official split −1.60).
+- **One-clip check:** train_run's own final eval of the same best.pt gives 89.11 (1,620/1,818), eval_test 89.05
+  (1,619). Exactly one clip (cache row 18349) differs: its top two logits tie in fp16 (4.4453 vs 4.4453), and the
+  largest logit difference over all clips is 0.0078. So this is AMP rounding (different batch composition), not a
+  bug. The table above uses eval_test's numbers, which equal the logged epoch-22 val score.
+- **Files (local, complete):**
+  - `runs/E3_c4aug_speakerindep_speaker_s1_full/`: summary.json, train_log.csv (30 epochs: 1–23 Colab T4, 24–30
+    laptop), best.pt epoch 22, last.pt;
+  - `eval_val_best*/`: metrics, per-word accuracy, confusion CSV/PNG, confused pairs, predictions;
+  - `reports/results/E3_c4aug_speakerindep_speaker_s1_full/`: E3_c4aug_spk_full.md, curves, results zip.
+  - The report's GPU line says RTX 4060 (from the resume) and "1 resume".
+- Test (speaker cluster 2, 2,104 clips) is still not evaluated.
+
+**Speaker-split TEST evaluation of E3_c4aug_spk (once; requested by the user, 2026-12-21 17:56; ledger rows written).**
+- Windows: `build_eval_windows --split speaker --part test`.
+  - 2,104 clips, speaker cluster 2 only; span = speaker-train mean 0.3251–0.7800 s.
+  - word_centred_true equals the training cache; 4 edge-padded frames in fixed_centre (not used), 0 in the full clip.
+- Model: best.pt epoch 22 (sha256 7609716163cb…), chosen on speaker val. Nothing was selected on test.
+
+  | Condition | Top-1 | Top-5 | Macro P | Macro R | Macro F1 |
+  |---|---:|---:|---:|---:|---:|
+  | true boundary | **81.84** | 94.77 | 85.00 | 81.69 | 81.34 |
+  | average span | 77.71 | 93.06 | 81.09 | 77.79 | 77.17 |
+  | full clip + average span (no timestamps) | **77.80** | 92.59 | 81.85 | 77.85 | 77.25 |
+
+- **Reading:**
+  - **Val → test drop:** −7.2 / −8.2 / −7.4 pp (val 89.05 / 85.86 / 85.20). On the official split the same recipe
+    dropped only −1.8 pp (95.57 → 93.77).
+    - The test set is ONE speaker cluster, and val is 3 others. So these scores depend heavily on who that one
+      person-cluster is (lighting, face, articulation). One cluster = one sample of "a new speaker"; the true spread
+      over new speakers is unknown.
+  - **Against the same recipe on the official test** (93.77 / 92.15 / 91.72): −11.9 / −14.4 / −13.9 pp.
+    - This is the honest cost of speaker overlap in the official split.
+    - Not a paired test: different clips.
+  - **Losing timestamps:** −4.0 pp on test (81.84 → 77.80; official −2.05). Average span and full clip are
+    equal here (77.71 vs 77.80).
+  - **Not comparable to Daou et al. (85.85):** that is the official split, with shared speakers.
+- **Test is spent for this split too:** a redo needs --force and is ledgered.
+- Outputs:
+  - `runs/E3_c4aug_speakerindep_speaker_s1_full/eval_test_best_<condition>/`;
+  - `reports/results/final_eval/summary_test.csv/.md` (row added);
+  - `test_eval_console.log` (appended).
+
+**Summary of the E3_c4aug_spk run (what happened, for the write-up):**
+1. **Colab, 30 epochs, no resumes.** The best val was 89.16 % at epoch 28 (86.41 / 85.75 without the true boundary).
+   - Drive was full, so every write after ~epoch 23 failed silently while the console reported success.
+   - Lost: best.pt epoch 28, summary, the val-condition files, the report.
+   - The numbers survive only in the notebook outputs (extracted to `.../from_colab_notebook/`).
+2. **Drive kept:** log to epoch 24, last.pt epoch 23, best.pt epoch 22 (89.05 %).
+3. **Laptop resume** after removing the epoch-24 log row (no matching checkpoint).
+   - The resume check first refused, for CRLF line endings and the `\` vs `/` path separator. Both were fixed without
+     relaxing real checks (C41).
+   - Epochs 24–30 on the RTX 4060 peaked at 88.78 %, so best.pt stayed epoch 22.
+4. **Final record for this run** = epoch-22 model:
+   - val 89.05 / 85.86 / 85.20;
+   - test 81.84 / 77.71 / 77.80.
+   - The Colab epoch-28 val numbers are kept as the original run's record; they differ by ≤ 0.55 pp.
+5. **Lesson:** check Drive free space before a Colab run (the CV needs ~2 GB). Possible guard: colab_setup.sh
+   stops when Drive is too full. Not added yet.
+
+### 2026-12-21 - Speaker-grouped 5-fold CV of the C4 recipe: results (C40; Colab T4, 0 resumes)
+
+- **Source:** six Drive zips placed by the user in `CV runs/`. Each was tested (`unzip -t`, no errors), unpacked
+  into `runs/` and checked file by file (31 + 5 × 34 files). Then the zips and the empty folder were deleted.
+  - `runs/cv_E3_c4aug_spkbal_k5/`: cv_summary.csv/json, folds.csv, fold0–4.json, cv_folds_bar.png, cv_plot.png,
+    pooled_<cond>/.
+  - `runs/cv_E3_c4aug_spkbal_k5_official_s1_f0..f4/`: best.pt, config, train_log, data_indices, eval_heldout_*.
+- **Setup (as planned in C40, checked in the saved configs):**
+  - pool: official train + val, 16,822 clips; official test never used;
+  - C4 recipe: `lrw_boundary` init, boundary input, C27 boundary_aug (p 0.5 / p_fixed 0.5 / ±0.1 s) + C28 shift ±3;
+  - training: lr 6e-4, bs 32, LS 0.1, mixup 0.4, dropout 0.2, wd 0.01, seed 1, **12 epochs per fold** (not 30);
+  - folds: speaker_balanced (whole clusters); best.pt chosen on the fold's held-out part; span from the fold's train rows.
+  - Hardware: Colab T4, torch 2.14.1; 36–40 min per fold (418–423 steps/epoch); no resumes.
+- **Checks (laptop, CPU only, from the saved files; no model was run; all passed, 0 failures):**
+  - **Fold membership and data use:**
+    - every fold's train / held-out rows equal the folds recomputed by `src.cv.balanced_group_folds`;
+    - no speaker cluster is on both sides of any fold;
+    - no official test clip is used;
+    - every pool clip is held out exactly once.
+  - **Config and span:**
+    - all fold configs are identical apart from the span;
+    - each fold's C27 span = the mean word span of its own train rows (0.3271–0.3304 / 0.7759–0.7781 s), and the
+      avg-span conditions use the same span.
+  - **Checkpoint and logs:**
+    - best epoch = first maximum of the logged held-out curve = summary.json = best.pt = fold json;
+    - best.pt run ids match; last.pt was deleted as designed.
+  - **Metrics:**
+    - every condition's top-1/top-5/macro P/R/F1, recomputed from predictions.npz, equals metrics.json and the
+      fold json;
+    - train_run's own held-out eval gives identical predictions to the with_timestamps condition;
+    - the mean / sample std (ddof 1) in cv_summary and the pooled_<cond>/ metrics were recomputed and match.
+- **Results** (held-out top-1 %, best.pt per fold):
+
+  | Fold | Held-out clips | Clusters | Best ep | True boundary | Average span | No timestamps (full clip + avg span) |
+  |---|---:|---|---:|---:|---:|---:|
+  | 0 | 3,279 | 0, 13, 22, 29, 31 | 10 | 91.74 | 88.66 | 88.50 |
+  | 1 | 3,322 | 1, 10, 14, 19, 34 | 10 | 90.82 | 87.48 | 87.27 |
+  | 2 | 3,399 | 2, 7, 12, 18, 25, 32, 33 | 11 | 85.44 | 83.32 | 82.79 |
+  | 3 | 3,380 | 3, 6, 9, 15, 16, 21, 24, 26, 27 | 12 | 91.09 | 88.76 | 88.22 |
+  | 4 | 3,442 | 4, 5, 8, 11, 17, 20, 23, 28, 30, 35 | 12 | 88.29 | 84.98 | 85.04 |
+  | **Mean ± std** | | | | **89.48 ± 2.61** | **86.64 ± 2.40** | **86.36 ± 2.42** |
+  | t 95 % CI of the mean (df 4) | | | | 86.23–92.72 | 83.66–89.62 | 83.36–89.37 |
+
+  - Other metrics (mean ± std, true / avg span / no timestamps):
+    - top-5 98.13 ± 0.76 / 96.99 ± 0.85 / 96.94 ± 0.89;
+    - macro F1 89.22 ± 2.71 / 86.00 ± 2.40 / 85.76 ± 2.46.
+  - Pooled over all 16,822 held-out clips: 89.45 / 86.61 / 86.34.
+- **Paired condition tests** (pooled held-out clips; exact McNemar, bootstrap 10,000 resamples, seed 0):
+  - true boundary − no timestamps: +3.11 pp [+2.76, +3.46], 716 vs 193 discordant, p = 3e-71. Same sign in all
+    5 folds (+2.65 … +3.55).
+  - true boundary − average span: +2.84 pp [+2.50, +3.17], p = 3e-63; all folds positive.
+  - average span − full clip: +0.27 pp [+0.06, +0.49], p = 0.013, but not the same sign in every fold
+    (−0.06 … +0.53). Window placement matters little once the span is approximate.
+- **Selection optimism:** best-epoch-on-held-out mean 89.48 vs last-epoch mean 89.34 (± 2.56), i.e. **+0.13 pp**.
+  The bias from choosing the epoch on the scored clips is small here.
+  - Curves were nearly flat at the end (best epoch 10–12 of 12), so the 12-epoch budget is close to converged
+    for this schedule.
+- **Reading:**
+  - **New-speaker accuracy of the C4 recipe:** about 89.5 % with true timestamps and about 86.4 % without, with a
+    fold-to-fold std of about 2.5 pp.
+    - This agrees with the single speaker-split run (C39: val 89.05 / 85.20, 3 clusters).
+    - It sits between that run's val and its one-cluster test (81.84 / 77.80).
+  - **Speaker variance dominates:** over the 20 clusters with ≥ 100 clips, per-cluster accuracy ranges 81.3–94.0 %
+    (true boundary; sd 3.7) and 77.9–92.5 % (no timestamps).
+    - **Cluster 2** (= the speaker-split test cluster) is among the hardest: 82.6 / 79.3 % in CV.
+    - So the speaker-split test (81.84 / 77.80) was a hard speaker, not a broken run.
+    - Fold 2, which holds cluster 2, is the weakest fold (85.44 / 82.79).
+    - The 16 tiny clusters (117 clips in total) score about 40 %. They are too small to read anything from.
+  - **Against the official split** (same recipe, 30 epochs, shared speakers):
+    - official val 95.57 / 93.97 and official test 93.77 / 91.72, against CV 89.48 / 86.36;
+    - so about −4 to −6 pp from removing speaker overlap.
+    - Caveat: CV has fewer training clips (~13.4k vs 14,949) and 12 vs 30 epochs, so part of the gap is budget.
+      Different clips: not a paired test.
+  - **Cost of losing timestamps on unseen speakers:** −3.1 pp (official val: −1.6, official test: −2.05).
+  - Top pooled confusions (no timestamps): القوات/قوات 66, المجلس/مجلس 45, الرئيس/رئيس 43, على/عن 34 — the same
+    article pairs as the official runs.
+- **Caveats:**
+  - one seed;
+  - the epoch was selected on the held-out fold (+0.13 pp measured);
+  - clusters are face-embedding pseudo-speakers (P7);
+  - 12-epoch folds are not the 30-epoch full recipe;
+  - 5 fold means give a wide t-interval (±3.2 pp).
+- No test split of any kind was touched by the CV.
