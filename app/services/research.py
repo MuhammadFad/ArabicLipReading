@@ -296,3 +296,90 @@ def timestamp_free_rows(rows: list[dict[str, str]]) -> list[list[object]]:
             round(full * 100, 2) if full is not None else None,
         ])
     return out
+
+
+def _pct(v: Any) -> float | None:
+    f = _to_float(v)
+    return round(f * 100, 2) if f is not None else None
+
+
+def full_training_rows(manifest: dict[str, Any]) -> list[list[object]]:
+    """Validation top-1 per full run and input condition (best.pt, chosen on val)."""
+    out: list[list[object]] = []
+    for r in manifest.get("full_training_results") or []:
+        val = r.get("val_by_condition") or {}
+        out.append([
+            r.get("model_id", ""),
+            r.get("run_id", ""),
+            r.get("split", ""),
+            _to_int(r.get("best_epoch")),
+            _pct((val.get("with_timestamps") or {}).get("top1")),
+            _pct((val.get("avg_span") or {}).get("top1")),
+            _pct((val.get("no_timestamps") or {}).get("top1")),
+        ])
+    return out
+
+
+def test_evaluation_rows(manifest: dict[str, Any]) -> list[list[object]]:
+    """One row per run: logged test top-1 per condition (from runs/test_eval_ledger.csv)."""
+    by_run: dict[str, dict[str, Any]] = {}
+    order: list[str] = []
+    for t in manifest.get("test_evaluations") or []:
+        run = t.get("run_id", "")
+        if run not in by_run:
+            by_run[run] = {"model_id": t.get("model_id", ""), "split": t.get("split", ""), "n": t.get("n")}
+            order.append(run)
+        by_run[run][t.get("condition", "")] = t
+    out: list[list[object]] = []
+    for run in order:
+        r = by_run[run]
+        wt = r.get("with_timestamps") or {}
+        out.append([
+            r["model_id"],
+            r["split"],
+            _to_int(r["n"]),
+            _pct(wt.get("top1")),
+            _pct((r.get("avg_span") or {}).get("top1")),
+            _pct((r.get("no_timestamps") or {}).get("top1")),
+            _pct(wt.get("top5")),
+            _pct(wt.get("macro_f1")),
+        ])
+    return out
+
+
+def test_bars(manifest: dict[str, Any], condition: str = "no_timestamps") -> list[tuple[str, float, str]]:
+    bars: list[tuple[str, float, str]] = []
+    for ref in manifest.get("published_references") or []:
+        if ref.get("split") == "official_test" and _to_float(ref.get("value")) is not None:
+            bars.append((str(ref.get("label", "published")), float(ref["value"]) * 100.0, "published"))
+    for t in manifest.get("test_evaluations") or []:
+        if t.get("condition") == condition and t.get("split") == "official_test":
+            bars.append((str(t.get("model_id", "")), float(t["top1"]) * 100.0, f"n={t.get('n')}"))
+    return bars
+
+
+def cross_validation_rows(manifest: dict[str, Any]) -> list[list[object]]:
+    out: list[list[object]] = []
+    for cv in manifest.get("cross_validation_results") or []:
+        for f in cv.get("per_fold") or []:
+            t = f.get("top1") or {}
+            out.append([
+                cv.get("cv", ""),
+                f"fold {f.get('fold')}",
+                _to_int(f.get("n_heldout")),
+                _to_int(f.get("epoch")),
+                _pct(t.get("with_timestamps")),
+                _pct(t.get("avg_span")),
+                _pct(t.get("no_timestamps")),
+            ])
+        c = cv.get("conditions") or {}
+
+        def ms(cond: str) -> str:
+            v = c.get(cond) or {}
+            if v.get("top1_mean") is None:
+                return ""
+            return f"{v['top1_mean'] * 100:.2f} ± {v['top1_std'] * 100:.2f}"
+
+        out.append([cv.get("cv", ""), "mean ± std", _to_int(cv.get("n_pool")), None,
+                    ms("with_timestamps"), ms("avg_span"), ms("no_timestamps")])
+    return out

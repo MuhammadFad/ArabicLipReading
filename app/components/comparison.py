@@ -1,4 +1,4 @@
-"""Functional, development-only model comparison interface."""
+"""Model comparison interface: real inference for every model with a trained checkpoint."""
 from typing import TYPE_CHECKING
 
 import gradio as gr
@@ -17,6 +17,9 @@ _CONFIGURATION_ROWS = [
     ["E3", "Visual", "English LRW video + boundary", "Yes"],
     ["E4", "Audio", "English LRW audio + boundary", "Yes"],
     ["E5", "Visual", "E3 + E4 knowledge distillation", "Yes"],
+    ["E3_C4", "Visual", "E3 + boundary augmentation + time shift (C4)", "Yes"],
+    ["E5b", "Visual", "E3 + C4 + E4 knowledge distillation", "Yes"],
+    ["E2_C28", "Visual", "E2 + time shift", "No"],
 ]
 
 
@@ -24,8 +27,8 @@ def build_comparison(video_input: "VideoInputContext") -> None:
     """Render model selection, shared-input status, and session-local results."""
     gr.Markdown("## Compare Models", elem_classes="section-title")
     gr.Markdown(
-        "Evaluate one Lip Reader video and word interval across selected visual models. "
-        "This development comparison uses deterministic simulated outputs only.",
+        "Run one Lip Reader video (and its timing choice) through several trained visual models. "
+        "Each model gets exactly the input it was evaluated with; mouth crops are computed once per video.",
         elem_classes="section-description",
     )
 
@@ -54,12 +57,22 @@ def build_comparison(video_input: "VideoInputContext") -> None:
             elem_id="comparison-model-selection",
             elem_classes="comparison-model-selection",
         )
-        gr.HTML(
-            '<div class="simulation-notice" role="note">'
-            "<strong>Development simulation only.</strong> Results are deterministic "
-            "UI examples and are not derived from video content or research findings."
-            "</div>"
-        )
+        _live = callbacks.real_inference_status(callbacks.MODEL_REGISTRY)
+        _n_real = sum(1 for v in _live.values() if v.get("available"))
+        if _n_real:
+            gr.HTML(
+                '<div class="simulation-notice" role="note">'
+                f"<strong>Real PyTorch inference · {_n_real}/{len(_live)} models ready.</strong> "
+                "Agreement between models is descriptive, not a correctness check."
+                "</div>"
+            )
+        else:
+            gr.HTML(
+                '<div class="simulation-notice" role="note">'
+                "<strong>Development simulation only.</strong> Results are deterministic "
+                "UI examples and are not derived from video content or research findings."
+                "</div>"
+            )
         with gr.Row(elem_classes="comparison-actions"):
             compare_button = gr.Button(
                 "Compare Models",

@@ -143,8 +143,16 @@ class ModelAndMockServiceTests(unittest.TestCase):
         cls.models = load_model_registry(config.MODEL_REGISTRY_PATH)
 
     def test_registry_contains_visual_models_not_audio_teacher(self) -> None:
-        self.assertEqual(set(self.models), {"E_Baseline", "E1", "E2", "E3", "E5"})
-        self.assertTrue(all(not model["real_inference_available"] for model in self.models.values()))
+        self.assertEqual(
+            set(self.models),
+            {"E_Baseline", "E1", "E2", "E2_C28", "E3", "E3_C4", "E5", "E5b"},
+        )
+        self.assertNotIn("E4", self.models)
+        # Every entry names the trained run it serves (runs/<run>/best.pt).
+        for model in self.models.values():
+            self.assertTrue(model["real_inference_available"])
+            self.assertEqual(model["checkpoint_reference"], f"{model['run_dir']}/best.pt")
+        self.assertEqual(self.models["E_Baseline"]["family"], "daou_vo")
         self.assertFalse(self.models["E2"]["requires_boundary_input"])
         self.assertTrue(self.models["E3"]["requires_boundary_input"])
         self.assertTrue(self.models["E5"]["requires_boundary_input"])

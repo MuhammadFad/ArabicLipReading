@@ -1,4 +1,4 @@
-"""Session-scoped callbacks and HTML rendering for simulated model comparisons."""
+"""Session-scoped callbacks and HTML rendering for model comparisons (real inference, or the opt-in mock)."""
 import html
 from pathlib import Path
 
@@ -11,11 +11,12 @@ from app.services.real_comparison import run_real_comparison
 from app.services.video import (
     inspect_video,
     resolve_video_path,
+    same_video_file,
     validate_interval,
 )
 
-DEFAULT_MODELS = ["E1", "E2", "E3"]
-MODEL_IDS = ["E_Baseline", "E1", "E2", "E3", "E5"]
+MODEL_IDS = list(MODEL_REGISTRY)
+DEFAULT_MODELS = [m for m in ("E5b", "E3_C4", "E2", "E_Baseline") if m in MODEL_REGISTRY] or MODEL_IDS[:3]
 
 
 def _model_label(model_id: str) -> str:
@@ -79,11 +80,14 @@ def _input_summary(
             "</div>"
         )
     input_mode = "Dataset Demo" if mode == MODE_DATASET else "Custom Recording"
+    if timing.get("timing_source") == "automatic":
+        timing_text = f"No timestamps · whole clip of {duration:.3f} s + average training word span"
+    else:
+        timing_text = f"Word interval {start:.3f}–{end:.3f} s of {duration:.3f} s"
     return (
         '<div class="comparison-input-status is-ready" role="status">'
         f"<strong>{html.escape(input_mode)}</strong>"
-        f'<span dir="ltr">Word interval {start:.3f}–{end:.3f} s '
-        f"of {duration:.3f} s</span>"
+        f'<span dir="ltr">{html.escape(timing_text)}</span>'
         "</div>"
     )
 
@@ -120,7 +124,7 @@ def _validated_comparison_input(
         raise ValueError("The shared video changed. Return to Lip Reader and validate it again.")
     reference_path = Path(reference).expanduser().resolve()
     state_path = Path(state).expanduser().resolve()
-    if reference_path != state_path:
+    if mode != MODE_DATASET and not same_video_file(reference_path, state_path):
         raise ValueError("The shared video changed. Return to Lip Reader and validate it again.")
     if video_state.get("mode") != mode:
         raise ValueError("The shared video mode changed. Return to Lip Reader and validate it again.")
@@ -156,8 +160,18 @@ def _prediction_row(result: MockPrediction) -> str:
         f"<td>{html.escape(result['english_translation'])}</td>"
         f'<td class="metric-cell">{result["confidence"]:.1%}</td>'
         f'<td class="metric-cell">{result["processing_time_seconds"] * 1000:.2f} ms</td>'
+        f'<td class="metric-cell">{html.escape(_protocol_short(result))}</td>'
         "</tr>"
     )
+
+
+def _protocol_short(result: MockPrediction) -> str:
+    protocol = str(result.get("protocol", "simulated" if result.get("simulated", True) else ""))
+    text = {"with_timestamps": "with timestamps", "no_timestamps": "no timestamps",
+            "no_timestamps_clip_centre": "no timestamps, long clip (not evaluated)"}.get(protocol, protocol)
+    if not result.get("simulated", True):
+        text += f" · {int(result.get('frames_used', 0))} frames"
+    return text
 
 
 def render_comparison(result: MockComparison) -> str:
@@ -181,7 +195,7 @@ def render_comparison(result: MockComparison) -> str:
             rows.append(
                 '<tr class="comparison-failed-row">'
                 f'<th scope="row">{html.escape(_model_label(model_id))}</th>'
-                '<td colspan="4">Unavailable: '
+                '<td colspan="5">Unavailable: '
                 f"{html.escape(failure['message'])}</td></tr>"
             )
 
@@ -203,7 +217,7 @@ def render_comparison(result: MockComparison) -> str:
         '<div class="confidence-item">'
         f'<span class="confidence-model">{html.escape(_model_label(item["model_id"]))}</span>'
         '<div class="confidence-track" role="progressbar" '
-        f'aria-label="{html.escape(_model_label(item["model_id"]))} simulated confidence" '
+        f'aria-label="{html.escape(_model_label(item["model_id"]))} confidence" '
         f'aria-valuemin="0" aria-valuemax="100" aria-valuenow="{item["confidence"] * 100:.1f}">'
         f'<span class="confidence-fill" style="width:{item["confidence"] * 100:.1f}%"></span>'
         "</div>"
@@ -228,7 +242,7 @@ def render_comparison(result: MockComparison) -> str:
     )
     if not rows:
         rows.append(
-            '<tr><td colspan="5">No successful simulated predictions. '
+            '<tr><td colspan="6">No successful predictions. '
             "Review the model statuses above and try again.</td></tr>"
         )
 
@@ -245,9 +259,11 @@ def render_comparison(result: MockComparison) -> str:
         "neither indicates correctness or research performance.</p>"
         '<div class="comparison-table-wrap"><table class="comparison-table">'
         "<thead><tr><th>Model name</th><th>Predicted Arabic word</th>"
-        "<th>English translation</th><th>Confidence</th><th>Processing time</th></tr></thead>"
+        "<th>English translation</th><th>Confidence</th><th>Processing time</th><th>Input</th></tr></thead>"
         f"<tbody>{''.join(rows)}</tbody></table></div>"
-        '<section class="confidence-chart"><h4>Simulated confidence comparison</h4>'
+        '<section class="confidence-chart"><h4>'
+        + ("Simulated confidence comparison" if result.get("simulated", True) else "Softmax confidence comparison")
+        + "</h4>"
         f'<div class="confidence-list">{chart_items}</div></section>'
         '<section class="top-five-section"><h4>Per-model top-five predictions</h4>'
         f'<div class="top-five-grid">{top_fives}</div></section>'
@@ -263,7 +279,7 @@ def compare_models(
     timing: object,
     selected_models: list[str] | None,
 ) -> tuple[str, str, MockComparison | None]:
-    """Validate shared Lip Reader input and return an explicitly simulated comparison."""
+    """Validate shared Lip Reader input; run real inference when any selected model is ready, else the mock."""
     if not selected_models:
         message = "Select at least one model to compare."
         return empty_comparison_html(), _error_html(message), None

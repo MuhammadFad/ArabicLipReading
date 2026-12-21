@@ -5,6 +5,10 @@ import gradio as gr
 
 from app.services.research import (
     build_bar_chart_svg,
+    cross_validation_rows,
+    full_training_rows,
+    test_bars,
+    test_evaluation_rows,
     build_line_chart_svg,
     load_research_bundle,
     metric_series_from_epochs,
@@ -189,6 +193,50 @@ def build_research() -> None:
                 elem_classes="shafah-panel",
             )
             gr.Markdown(_future_results_status(bundle), elem_classes="shafah-panel")
+
+        with gr.Tab("Full runs · Test · CV"):
+            manifest = bundle.get("manifest") or {}
+            gr.Markdown(
+                "Every number below is read from the logged run files by `python -m app.tools.import_results` "
+                "(sources are listed per entry in `app/data/research_results.json`). Checkpoints (`best.pt`) and "
+                "the recipe were chosen on **validation only**; each test number is the single logged evaluation "
+                "in `runs/test_eval_ledger.csv`. *With timestamps* = 29 frames centred on the annotated word + true "
+                "boundary; *average span* = same window, boundary from the mean train span; *no timestamps* = whole "
+                "clip + mean train span. The Lip Reader tab uses exactly these inputs."
+            )
+            gr.HTML(build_bar_chart_svg(
+                "Official test top-1 without timestamps vs. the published visual-only result",
+                test_bars(manifest, "no_timestamps"),
+                max_value=100.0,
+                suffix="%",
+            ))
+            gr.Markdown("#### Official / speaker-independent test (logged once per run and condition)")
+            gr.Dataframe(
+                headers=["Model", "Split", "n", "With timestamps (%)", "Average span (%)", "No timestamps (%)",
+                         "Top-5 with ts (%)", "Macro-F1 with ts (%)"],
+                value=test_evaluation_rows(manifest),
+                interactive=False,
+                wrap=True,
+            )
+            gr.Markdown("#### Validation (selection set) per full run")
+            gr.Dataframe(
+                headers=["Model", "Run", "Split", "Best epoch", "With timestamps (%)", "Average span (%)",
+                         "No timestamps (%)"],
+                value=full_training_rows(manifest),
+                interactive=False,
+                wrap=True,
+            )
+            gr.Markdown(
+                "#### Speaker-grouped 5-fold cross-validation of E3 + C4 (official train + val pool, 12 epochs)\n"
+                "Held-out speakers per fold; the official test split is not part of the pool."
+            )
+            gr.Dataframe(
+                headers=["CV", "Fold", "n held out", "Best epoch", "With timestamps (%)", "Average span (%)",
+                         "No timestamps (%)"],
+                value=cross_validation_rows(manifest),
+                interactive=False,
+                wrap=True,
+            )
 
         with gr.Tab("Pilot D (50% subset · VAL)"):
             gr.HTML(_build_pilot_d_bars(bundle))

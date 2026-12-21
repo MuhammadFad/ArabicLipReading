@@ -1,52 +1,98 @@
 [
   {
-    "model_id": "E_Baseline",
-    "display_name": "Published Visual-Only Architecture",
-    "short_description": "Reproduction of the published visual-only baseline architecture.",
-    "architecture": "3D convolutional frontend + ResNet-18 + four-block MS-TCN",
-    "requires_boundary_input": false,
-    "real_inference_available": false,
-    "selectable_for_mock": true,
-    "checkpoint_reference": null
-  },
-  {
-    "model_id": "E1",
-    "display_name": "Training from Scratch",
-    "short_description": "Visual lip-reading model initialized from random weights.",
-    "architecture": "3D convolutional frontend + ResNet-18 + DC-TCN",
-    "requires_boundary_input": false,
-    "real_inference_available": false,
-    "selectable_for_mock": true,
-    "checkpoint_reference": null
-  },
-  {
-    "model_id": "E2",
-    "display_name": "Cross-Lingual Transfer Learning",
-    "short_description": "Visual model initialized from the English LRW video checkpoint.",
-    "architecture": "3D convolutional frontend + ResNet-18 + DC-TCN",
-    "requires_boundary_input": false,
-    "real_inference_available": false,
-    "selectable_for_mock": true,
-    "checkpoint_reference": null
-  },
-  {
-    "model_id": "E3",
-    "display_name": "Transfer Learning with Word Boundaries",
-    "short_description": "Visual model initialized from the English LRW video-and-boundary checkpoint.",
+    "model_id": "E5b",
+    "display_name": "Boundary + Augmentation + Audio Distillation (E5b)",
+    "short_description": "E3 + C4 boundary augmentation and time shift, plus distillation from the E4 audio teacher. Best validation score without timestamps.",
     "architecture": "3D convolutional frontend + ResNet-18 + boundary-aware DC-TCN",
+    "family": "dctcn",
     "requires_boundary_input": true,
-    "real_inference_available": false,
+    "real_inference_available": true,
     "selectable_for_mock": true,
-    "checkpoint_reference": null
+    "checkpoint_reference": "runs/E5b_c4_kd_official_s1_full/best.pt",
+    "run_dir": "runs/E5b_c4_kd_official_s1_full"
+  },
+  {
+    "model_id": "E3_C4",
+    "display_name": "Boundary + Augmentation (E3 + C4)",
+    "short_description": "E3 trained with boundary augmentation (approximate spans) and time shift, so it stays accurate without timestamps.",
+    "architecture": "3D convolutional frontend + ResNet-18 + boundary-aware DC-TCN",
+    "family": "dctcn",
+    "requires_boundary_input": true,
+    "real_inference_available": true,
+    "selectable_for_mock": true,
+    "checkpoint_reference": "runs/E3_lrw_boundary_official_s1_full_c4aug/best.pt",
+    "run_dir": "runs/E3_lrw_boundary_official_s1_full_c4aug"
   },
   {
     "model_id": "E5",
-    "display_name": "Audio-Guided Knowledge Distillation",
-    "short_description": "Visual E3-style student trained with distillation from the E4 audio teacher.",
+    "display_name": "Audio-Guided Knowledge Distillation (E5)",
+    "short_description": "Visual E3-style student trained with distillation from the E4 audio teacher. Needs accurate word timing.",
     "architecture": "Boundary-aware visual DC-TCN student with audio-teacher distillation",
+    "family": "dctcn",
     "requires_boundary_input": true,
-    "real_inference_available": false,
+    "real_inference_available": true,
     "selectable_for_mock": true,
-    "checkpoint_reference": null
+    "checkpoint_reference": "runs/E5_lrw_boundary_kd_official_s1_full/best.pt",
+    "run_dir": "runs/E5_lrw_boundary_kd_official_s1_full"
+  },
+  {
+    "model_id": "E3",
+    "display_name": "Transfer Learning with Word Boundaries (E3)",
+    "short_description": "Visual model initialized from the English LRW video-and-boundary checkpoint. Needs accurate word timing.",
+    "architecture": "3D convolutional frontend + ResNet-18 + boundary-aware DC-TCN",
+    "family": "dctcn",
+    "requires_boundary_input": true,
+    "real_inference_available": true,
+    "selectable_for_mock": true,
+    "checkpoint_reference": "runs/E3_lrw_boundary_official_s1_full/best.pt",
+    "run_dir": "runs/E3_lrw_boundary_official_s1_full"
+  },
+  {
+    "model_id": "E2_C28",
+    "display_name": "Cross-Lingual Transfer + Time Shift (E2_c28)",
+    "short_description": "E2 trained with random time shift (up to 3 frames). No boundary input.",
+    "architecture": "3D convolutional frontend + ResNet-18 + DC-TCN",
+    "family": "dctcn",
+    "requires_boundary_input": false,
+    "real_inference_available": true,
+    "selectable_for_mock": true,
+    "checkpoint_reference": "runs/E2_c28_official_s1_full/best.pt",
+    "run_dir": "runs/E2_c28_official_s1_full"
+  },
+  {
+    "model_id": "E2",
+    "display_name": "Cross-Lingual Transfer Learning (E2)",
+    "short_description": "Visual model initialized from the English LRW video checkpoint. No boundary input.",
+    "architecture": "3D convolutional frontend + ResNet-18 + DC-TCN",
+    "family": "dctcn",
+    "requires_boundary_input": false,
+    "real_inference_available": true,
+    "selectable_for_mock": true,
+    "checkpoint_reference": "runs/E2_lrw_video_official_s1_full/best.pt",
+    "run_dir": "runs/E2_lrw_video_official_s1_full"
+  },
+  {
+    "model_id": "E1",
+    "display_name": "Training from Scratch (E1)",
+    "short_description": "Visual lip-reading model initialized from random weights.",
+    "architecture": "3D convolutional frontend + ResNet-18 + DC-TCN",
+    "family": "dctcn",
+    "requires_boundary_input": false,
+    "real_inference_available": true,
+    "selectable_for_mock": true,
+    "checkpoint_reference": "runs/E1_random_official_s1_full/best.pt",
+    "run_dir": "runs/E1_random_official_s1_full"
+  },
+  {
+    "model_id": "E_Baseline",
+    "display_name": "Published Visual-Only Architecture (E_Baseline)",
+    "short_description": "Our reproduction of the Daou et al. (2025) visual-only architecture, trained here.",
+    "architecture": "3D convolutional frontend + ResNet-18 + four-block MS-TCN",
+    "family": "daou_vo",
+    "requires_boundary_input": false,
+    "real_inference_available": true,
+    "selectable_for_mock": true,
+    "checkpoint_reference": "runs/E_Baseline_official_s1_full/best.pt",
+    "run_dir": "runs/E_Baseline_official_s1_full"
   }
 ]

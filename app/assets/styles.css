@@ -1465,3 +1465,146 @@ body {
     animation-duration: 0.01ms !important;
   }
 }
+
+/* ---- Video input usability (2026-12-21): visible, labelled source + toolbar buttons, no clipping ---------------- */
+#custom-video-input,
+#dataset-video-preview {
+  overflow: visible !important;
+}
+
+/* Upload / Webcam source selector under the video: labelled pill buttons instead of tiny icons */
+#custom-video-input button[aria-label="Upload file"],
+#custom-video-input button[aria-label="Capture from camera"] {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  width: auto !important;
+  height: 34px !important;
+  min-width: 108px !important;
+  margin: 6px 4px !important;
+  padding: 0 14px !important;
+  border: 1px solid var(--color-border-strong) !important;
+  border-radius: 999px !important;
+  background: var(--color-elevated) !important;
+  color: #e2e8f0 !important;
+  font-size: 13px !important;
+  font-weight: 600 !important;
+}
+
+#custom-video-input button[aria-label="Upload file"]::after {
+  content: "Upload";
+}
+
+#custom-video-input button[aria-label="Capture from camera"]::after {
+  content: "Webcam";
+}
+
+#custom-video-input button[aria-label="Upload file"].selected,
+#custom-video-input button[aria-label="Capture from camera"].selected {
+  border-color: rgba(56, 189, 248, 0.6) !important;
+  background: rgba(56, 189, 248, 0.16) !important;
+  color: #e0f2fe !important;
+}
+
+#custom-video-input button[aria-label="Upload file"] svg,
+#custom-video-input button[aria-label="Capture from camera"] svg {
+  width: 16px !important;
+  height: 16px !important;
+}
+
+/* Record / Stop / Access webcam: a clear primary-style button */
+#custom-video-input button[aria-label="start recording"],
+#custom-video-input button[aria-label="stop recording"] {
+  min-height: 40px !important;
+  padding: 0 18px !important;
+  border: 1px solid rgba(248, 113, 113, 0.6) !important;
+  border-radius: 999px !important;
+  background: #7f1d1d !important;
+  color: #fff1f2 !important;
+  font-size: 14px !important;
+  font-weight: 700 !important;
+}
+
+/* Player toolbar (volume / undo trim / trim / clear): bigger, high-contrast icons */
+#custom-video-input .icon-button-wrapper,
+#dataset-video-preview .icon-button-wrapper {
+  gap: 6px !important;
+  padding: 4px !important;
+  border: 1px solid var(--color-border-strong) !important;
+  border-radius: 10px !important;
+  background: rgba(15, 23, 42, 0.92) !important;
+}
+
+#custom-video-input .icon-button-wrapper button,
+#dataset-video-preview .icon-button-wrapper button {
+  width: 32px !important;
+  height: 32px !important;
+  color: #e2e8f0 !important;
+}
+
+#custom-video-input .icon-button-wrapper button svg,
+#dataset-video-preview .icon-button-wrapper button svg {
+  width: 18px !important;
+  height: 18px !important;
+}
+
+/* Built-in trim editor: readable controls */
+#custom-video-input .controls button,
+#custom-video-input .container button {
+  color: #e2e8f0 !important;
+}
+
+.steps-guide {
+  padding: 10px 12px !important;
+  border: 1px solid var(--color-border) !important;
+  border-radius: 10px !important;
+  background: rgba(30, 41, 59, 0.38) !important;
+  color: #cbd5e1 !important;
+}
+
+.steps-guide p,
+.steps-guide strong {
+  color: #cbd5e1 !important;
+}
+
+.prediction-panel .primary-actions {
+  margin-bottom: 4px !important;
+}
+
+#custom-video-input {
+  height: auto !important;
+  max-height: none !important;
+}
+
+#custom-video-input video {
+  max-height: 300px !important;
+}
+
+/* Built-in trim editor: Trim / Cancel as real buttons, visible drag handles */
+#custom-video-input .edit-buttons {
+  display: flex !important;
+  gap: 8px !important;
+  padding: 6px 0 !important;
+}
+
+#custom-video-input .edit-buttons .text-button {
+  min-height: 34px !important;
+  padding: 0 16px !important;
+  border: 1px solid var(--color-border-strong) !important;
+  border-radius: 999px !important;
+  background: var(--color-elevated) !important;
+  color: #e2e8f0 !important;
+  font-size: 13px !important;
+  font-weight: 600 !important;
+}
+
+#custom-video-input .edit-buttons .text-button:first-child {
+  border-color: rgba(56, 189, 248, 0.6) !important;
+  background: #087ba7 !important;
+  color: #f0f9ff !important;
+}
+
+#custom-video-input .thumbnail-wrapper .handle {
+  width: 12px !important;
+  background: #38bdf8 !important;
+}

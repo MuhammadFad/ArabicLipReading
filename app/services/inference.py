@@ -1,20 +1,30 @@
-"""Real PyTorch inference service for E_Baseline, E1, E2, E3, and E5.
+"""Real PyTorch inference for the trained Arabic visual models in app/data/models.json.
 
 E4 (audio teacher) is intentionally excluded from visual inference.
 English LRW pretrained checkpoints are initialization weights only and are
 never accepted as completed 100-class Arabic classifiers.
+
+Checkpoint lookup order per model: SHAFAH_CKPT_<MODEL_ID> -> SHAFAH_MODELS_DIR (<id>.pt, <id>/best.pt) ->
+the registry's ``checkpoint_reference`` (the run's best.pt under runs/, relative to the repository) ->
+SHAFAH_HF_MODEL_REPO. Inputs follow the evaluated protocols in src/eval_test.py (see app/services/preprocessing).
 """
 from __future__ import annotations
 
 import importlib.util
+import json
 import os
 from functools import lru_cache
 from pathlib import Path
 from time import perf_counter
 from typing import Any
 
+# Windows: torch must load its DLLs before cv2/dlib do, or `import torch` later fails with WinError 127
+# (fbgemm.dll). Import it here, before app.services.preprocessing can pull in cv2.
+if importlib.util.find_spec("torch") is not None:
+    import torch  # noqa: F401
+
 from app import config
-from app.services.model_registry import ModelMetadata
+from app.services.model_registry import ModelMetadata, load_model_registry
 from app.services.preprocessing import (
     PreprocessingUnavailable,
     check_preprocessing_readiness,
@@ -22,8 +32,12 @@ from app.services.preprocessing import (
 )
 from app.services.vocabulary import load_vocabulary
 
-VISUAL_MODEL_IDS = ("E_Baseline", "E1", "E2", "E3", "E5")
+EXCLUDED_MODEL_IDS = ("E4",)  # audio teacher: not a lip-reading model
+VISUAL_MODEL_IDS = tuple(
+    m for m in load_model_registry(config.MODEL_REGISTRY_PATH) if m not in EXCLUDED_MODEL_IDS
+)
 _ENGLISH_INIT_PREFIXES = ("lrw_resnet18_dctcn_",)
+TIMESTAMP_SOURCES = ("annotated", "manual")  # timing the user/dataset vouches for -> with_timestamps protocol
 
 
 class RealInferenceUnavailable(RuntimeError):
@@ -32,6 +46,15 @@ class RealInferenceUnavailable(RuntimeError):
 
 def _is_english_init_file(path: Path) -> bool:
     return path.name.lower().startswith(_ENGLISH_INIT_PREFIXES)
+
+
+def _registry_reference(model_id: str) -> Path | None:
+    entry = load_model_registry(config.MODEL_REGISTRY_PATH).get(model_id)
+    ref = entry and entry.get("checkpoint_reference")
+    if not ref:
+        return None
+    path = Path(ref).expanduser()
+    return path if path.is_absolute() else config.REPOSITORY_DIR / path
 
 
 def resolve_checkpoint_path(model_id: str) -> Path | None:
@@ -53,6 +76,10 @@ def resolve_checkpoint_path(model_id: str) -> Path | None:
         config.ARABIC_CHECKPOINTS_DIR / model_id / "best.pt",
         config.ARABIC_CHECKPOINTS_DIR / model_id / "best.pth",
     ]
+    if config.USE_REGISTRY_CHECKPOINTS:
+        ref = _registry_reference(model_id)
+        if ref is not None:
+            candidates.append(ref)
     for candidate in candidates:
         if candidate.is_file() and not _is_english_init_file(candidate):
             return candidate
@@ -112,20 +139,57 @@ def _extract_state_dict(checkpoint_obj: Any) -> dict[str, Any]:
     return checkpoint_obj
 
 
-def _build_model(model_id: str, model_registry: dict[str, ModelMetadata]) -> Any:
-    if model_id == "E_Baseline":
+def _run_config(checkpoint_path: Path) -> dict[str, Any] | None:
+    """The training config saved next to best.pt (runs/<run>/config.json), if present."""
+    f = checkpoint_path.parent / "config.json"
+    if not f.is_file():
+        return None
+    meta = json.loads(f.read_text(encoding="utf-8"))
+    return meta.get("config", meta)
+
+
+def _build_model(family: str, requires_boundary: bool, run_cfg: dict[str, Any] | None) -> Any:
+    num_classes = int((run_cfg or {}).get("num_classes", 100))
+    dropout = float((run_cfg or {}).get("dropout", 0.2))
+    if family == "daou_vo":
         from src.models.e_baseline import DaouVO
 
-        return DaouVO(num_classes=100, dropout=0.2)
+        return DaouVO(num_classes=num_classes, dropout=dropout)
 
     from src.models.visual import visual_model
 
-    use_boundary = bool(model_registry[model_id]["requires_boundary_input"])
-    return visual_model(init="random", use_boundary=use_boundary, num_classes=100, dropout=0.2)
+    return visual_model(init="random", use_boundary=requires_boundary, num_classes=num_classes, dropout=dropout)
 
 
-@lru_cache(maxsize=6)
-def _load_model_cached(model_id: str, checkpoint_path: str, device_name: str, requires_boundary: bool) -> Any:
+def _check_run_config(model_id: str, family: str, requires_boundary: bool, run_cfg: dict[str, Any] | None) -> None:
+    """Refuse a checkpoint whose own training config contradicts the registry entry."""
+    if run_cfg is None:
+        return
+    if family == "daou_vo":
+        if run_cfg.get("architecture") != "daou_vo_mstcn":
+            raise RealInferenceUnavailable(f"{model_id}: config.json is not a Daou VO (E_Baseline) run.")
+        return
+    if run_cfg.get("architecture") == "daou_vo_mstcn":
+        raise RealInferenceUnavailable(f"{model_id}: config.json is a Daou VO run, registry says DC-TCN.")
+    if run_cfg.get("modality", "video") != "video":
+        raise RealInferenceUnavailable(f"{model_id}: config.json is not a video model ({run_cfg.get('modality')}).")
+    if bool(run_cfg.get("use_boundary")) != requires_boundary:
+        raise RealInferenceUnavailable(
+            f"{model_id}: registry says boundary input {requires_boundary}, run config says "
+            f"{bool(run_cfg.get('use_boundary'))}."
+        )
+    if run_cfg.get("zero_boundary"):
+        raise RealInferenceUnavailable(f"{model_id}: zero-boundary ablation runs are not served.")
+
+
+@lru_cache(maxsize=4)
+def _load_model_cached(
+    model_id: str,
+    checkpoint_path: str,
+    device_name: str,
+    requires_boundary: bool,
+    family: str = "dctcn",
+) -> tuple[Any, dict[str, Any]]:
     import torch
 
     ckpt_path = Path(checkpoint_path)
@@ -136,28 +200,46 @@ def _load_model_cached(model_id: str, checkpoint_path: str, device_name: str, re
             f"{ckpt_path.name} is an English LRW initialization weight, not an Arabic classifier."
         )
 
-    device = torch.device(device_name)
-    if model_id == "E_Baseline":
-        from src.models.e_baseline import DaouVO
-
-        model = DaouVO(num_classes=100, dropout=0.2)
-    else:
-        from src.models.visual import visual_model
-
-        model = visual_model(init="random", use_boundary=requires_boundary, num_classes=100, dropout=0.2)
-
+    run_cfg = _run_config(ckpt_path)
+    _check_run_config(model_id, family, requires_boundary, run_cfg)
+    model = _build_model(family, requires_boundary, run_cfg)
     payload = torch.load(ckpt_path, map_location="cpu", weights_only=False)
     state_dict = _extract_state_dict(payload)
-    model.load_state_dict(state_dict, strict=True)
-    model.to(device)
+    try:
+        model.load_state_dict(state_dict, strict=True)
+    except RuntimeError as exc:
+        raise RealInferenceUnavailable(f"{model_id}: checkpoint does not match the architecture: {exc}") from exc
+    model.to(torch.device(device_name))
     model.eval()
-    return model
+    info = {
+        "run_id": payload.get("run_id") if isinstance(payload, dict) else None,
+        "epoch": payload.get("epoch") if isinstance(payload, dict) else None,
+        "val_top1": payload.get("val_top1") if isinstance(payload, dict) else None,
+    }
+    return model, info
 
 
 def _select_device() -> str:
     import torch
 
+    forced = config.INFERENCE_DEVICE
+    if forced:
+        return forced
     return "cuda" if torch.cuda.is_available() else "cpu"
+
+
+def timing_to_window(timing: dict[str, object] | None) -> tuple[float | None, float | None]:
+    """Annotated/manual timing -> (start, end) for the with-timestamps protocol; otherwise (None, None).
+
+    'automatic' (or no) timing means the user gave no timestamps: the app then uses the evaluated
+    no-timestamp protocol (full clip + mean train span), never the provisional centred interval.
+    """
+    if not timing:
+        return None, None
+    source = timing.get("timing_source")
+    if source is not None and source not in TIMESTAMP_SOURCES:
+        return None, None
+    return float(timing["start_time"]), float(timing["end_time"])
 
 
 def run_real_inference(
@@ -187,11 +269,7 @@ def run_real_inference(
             f"Set SHAFAH_CKPT_{model_id.upper()} or place weights under {config.ARABIC_CHECKPOINTS_DIR}."
         )
 
-    start_time: float | None = None
-    end_time: float | None = None
-    if timing:
-        start_time = float(timing["start_time"])
-        end_time = float(timing["end_time"])
+    start_time, end_time = timing_to_window(timing)
 
     started_at = perf_counter()
     try:
@@ -199,18 +277,19 @@ def run_real_inference(
             video_path,
             start_time=start_time,
             end_time=end_time,
-            variable_length=(model_id == "E_Baseline"),
             create_preview=create_preview,
         )
     except PreprocessingUnavailable as exc:
         raise RealInferenceUnavailable(str(exc)) from exc
+    preprocess_seconds = perf_counter() - started_at
 
     import torch
 
     device_name = _select_device()
     model_meta = model_registry[model_id]
     requires_boundary = bool(model_meta["requires_boundary_input"])
-    model = _load_model_cached(model_id, str(ckpt), device_name, requires_boundary)
+    family = str(model_meta.get("family", "daou_vo" if model_id == "E_Baseline" else "dctcn"))
+    model, ckpt_info = _load_model_cached(model_id, str(ckpt), device_name, requires_boundary, family)
 
     video_t = torch.from_numpy(prep["video_tensor"]).unsqueeze(0).to(device_name)
     boundary_t = (
@@ -220,13 +299,8 @@ def run_real_inference(
     )
 
     with torch.inference_mode():
-        if model_id == "E_Baseline":
-            lengths = torch.tensor([video_t.size(1)], dtype=torch.long, device=device_name)
-            logits = model(video_t, lengths=lengths)
-        elif requires_boundary:
-            logits = model(video_t, boundary=boundary_t)
-        else:
-            logits = model(video_t)
+        # Same call as src/eval_windows.run_model: model(x, boundary-or-None), mean over all T frames.
+        logits = model(video_t.float(), boundary_t)
         probs = torch.softmax(logits.float(), dim=-1).squeeze(0).cpu().tolist()
 
     vocab = load_vocabulary()
@@ -254,11 +328,21 @@ def run_real_inference(
         "english_translation": top_five[0]["english_translation"],
         "confidence": top_five[0]["probability"],
         "top_five": top_five,
+        "probabilities": [float(p) for p in probs],
         "processing_time_seconds": perf_counter() - started_at,
+        "preprocess_seconds": preprocess_seconds,
         "mouth_preview_reference": prep["mouth_preview_path"],
         "device": device_name,
         "checkpoint_path": str(ckpt),
+        "checkpoint_run_id": ckpt_info.get("run_id"),
+        "checkpoint_epoch": ckpt_info.get("epoch"),
         "frames_used": int(prep["video_tensor"].shape[0]),
         "faces_detected": int(prep["n_detected"]),
+        "n_source_frames": int(prep["n_frames"]),
+        "source_fps": float(prep["fps"]),
+        "protocol": prep["protocol"],
+        "protocol_evaluated": bool(prep["protocol_evaluated"]),
+        "boundary_span": (float(prep["start_time"]), float(prep["end_time"])),
+        "uses_boundary": requires_boundary,
         "simulated": False,
     }

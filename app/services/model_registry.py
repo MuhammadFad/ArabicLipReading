@@ -13,6 +13,11 @@ class ModelMetadata(TypedDict):
     real_inference_available: bool
     selectable_for_mock: bool
     checkpoint_reference: str | None
+    family: str
+    run_dir: str | None
+
+
+MODEL_FAMILIES = ("dctcn", "daou_vo")
 
 
 def load_model_registry(path: Path) -> dict[str, ModelMetadata]:
@@ -49,6 +54,12 @@ def load_model_registry(path: Path) -> dict[str, ModelMetadata]:
             raise ValueError(f"Invalid checkpoint reference for {model_id}")
         if entry["real_inference_available"] and not checkpoint:
             raise ValueError(f"Real inference requires a checkpoint reference for {model_id}")
+        family = entry.get("family", "daou_vo" if model_id == "E_Baseline" else "dctcn")
+        if family not in MODEL_FAMILIES:
+            raise ValueError(f"Unknown model family for {model_id}: {family!r}")
+        run_dir = entry.get("run_dir")
+        if run_dir is not None and (not isinstance(run_dir, str) or not run_dir.strip()):
+            raise ValueError(f"Invalid run_dir for {model_id}")
 
         registry[model_id] = ModelMetadata(
             model_id=model_id,
@@ -59,6 +70,8 @@ def load_model_registry(path: Path) -> dict[str, ModelMetadata]:
             real_inference_available=entry["real_inference_available"],
             selectable_for_mock=entry["selectable_for_mock"],
             checkpoint_reference=checkpoint,
+            family=family,
+            run_dir=run_dir,
         )
 
     if not registry:

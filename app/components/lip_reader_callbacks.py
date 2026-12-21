@@ -13,6 +13,7 @@ from app.services.inference import (
     real_inference_status,
     run_real_inference,
 )
+from app.services.logged_results import model_results_markdown
 from app.services.mock_inference import (
     MockInferenceUnavailable,
     MockPrediction,
@@ -23,7 +24,10 @@ from app.services.video import (
     VideoValidationError,
     center_interval,
     inspect_video,
+    needs_normalization,
+    normalize_video_25fps,
     resolve_video_path,
+    same_video_file,
     validate_interval,
 )
 
@@ -36,6 +40,9 @@ SOURCE_LABELS = {
 }
 
 MODEL_REGISTRY = load_model_registry(config.MODEL_REGISTRY_PATH)
+# Default: E5b, the best VALIDATION top-1 without timestamps (94.13%, src/eval_test.py --split val --dry_run);
+# never chosen on test.
+DEFAULT_MODEL_ID = "E5b" if "E5b" in MODEL_REGISTRY else next(iter(MODEL_REGISTRY))
 DATASET_EXAMPLES = {
     str(example["example_id"]): example for example in config.DATASET_EXAMPLES
 }
@@ -99,10 +106,14 @@ def _timing_feedback_html(
         )
     start_time, end_time = interval
     labels = {
-        "annotated": "Annotated interval",
-        "automatic": "Provisional centre estimate · not speech activity detection",
-        "manual": "Manual interval · metadata only; the video is unchanged",
+        "annotated": "Annotated word interval (dataset CSV) · with-timestamps protocol",
+        "automatic": "No timestamps · whole clip + average training word span (evaluated protocol)",
+        "manual": "Manual word interval · with-timestamps protocol (29 frames centred on the word)",
     }
+    if source == "automatic":
+        # The provisional centred interval is not used by inference: show what the model actually receives.
+        lo, hi = config.MEAN_WORD_SPAN_SECONDS
+        start_time, end_time = (lo, hi) if not duration or duration >= hi else (0.0, duration)
     timeline = ""
     if duration and duration > 0:
         left_pct = max(0.0, min(100.0, (start_time / duration) * 100.0))
@@ -140,7 +151,8 @@ def model_description(model_id: str) -> str:
     if live.get("available"):
         availability = f"Real inference ready ({Path(live['checkpoint_path']).name})"
     else:
-        availability = "No verified Arabic checkpoint available"
+        reasons = "; ".join(live.get("reasons", [])) or "unknown reason"
+        availability = f"Real inference unavailable ({reasons})"
     simulation = (
         "Selectable for illustrative simulation"
         if model["selectable_for_mock"]
@@ -150,7 +162,10 @@ def model_description(model_id: str) -> str:
         f"**{model['display_name']}**  \n"
         f"{model['short_description']}  \n"
         f"Architecture: {model['architecture']}  \n"
-        f"Boundary input: {boundary} · {availability} · {simulation}"
+        f"Boundary input: {boundary} · {availability}"
+        + (f" · {simulation}" if config.SIMULATED_INFERENCE_ENABLED and not live.get("available") else "")
+        + "\n\n"
+        + model_results_markdown(model)
     )
 
 
@@ -218,9 +233,11 @@ def _can_predict(
     if not active_path or not isinstance(registered_path, str):
         return False
     try:
-        if Path(active_path).resolve() != Path(registered_path).resolve():
-            return False
-        if not Path(active_path).is_file():
+        if expected_mode == MODE_DATASET:
+            # Dataset examples are identified by the registered state; the player only shows a cached copy.
+            if not Path(registered_path).is_file():
+                return False
+        elif not same_video_file(active_path, registered_path) or not Path(active_path).is_file():
             return False
         duration = float(video_state["duration_seconds"])
         validate_interval(
@@ -237,23 +254,37 @@ def handle_custom_video_change(
     video_reference: object,
     model_id: str,
 ) -> tuple[Any, ...]:
-    """Validate a newly uploaded/recorded video and initialize provisional timing."""
+    """Register a newly uploaded / recorded / trimmed video (bound to the Video ``change`` event).
+
+    Webcam recordings (WebM without duration, variable frame rate) are converted once to constant-25 fps MP4 and
+    the converted file is pushed back into the player, so the seek bar, the timing flags and the model all see the
+    same clean file. Clean CFR MP4/MOV uploads are used as they are. The first output is the player value
+    (``gr.update()`` = unchanged, which does not re-trigger ``change``).
+    """
+    keep_player = gr.update()
     path = resolve_video_path(video_reference)
     if not path:
-        return _video_change_outputs(None, model_id, None)
+        return (keep_player, *_video_change_outputs(None, model_id, None))
+    player_update = keep_player
     try:
+        if needs_normalization(path):
+            path = str(normalize_video_25fps(path))
+            player_update = path
         metadata = inspect_video(
             path,
             max_size_bytes=config.MAX_VIDEO_SIZE_BYTES,
             max_duration_seconds=config.MAX_VIDEO_DURATION_SECONDS,
         )
     except VideoValidationError as exc:
-        return _video_change_outputs(
-            None,
-            model_id,
-            None,
-            error=str(exc),
-            can_remove=True,
+        return (
+            keep_player,
+            *_video_change_outputs(
+                None,
+                model_id,
+                None,
+                error=str(exc),
+                can_remove=True,
+            ),
         )
 
     start_time, end_time = center_interval(metadata["duration_seconds"])
@@ -269,13 +300,16 @@ def handle_custom_video_change(
         "container": metadata["container"],
         "video_codec": metadata["video_codec"],
     }
-    return _video_change_outputs(
-        video_state,
-        model_id,
-        timing,
-        duration=metadata["duration_seconds"],
-        interval=(start_time, end_time),
-        remove=True,
+    return (
+        player_update,
+        *_video_change_outputs(
+            video_state,
+            model_id,
+            timing,
+            duration=metadata["duration_seconds"],
+            interval=(start_time, end_time),
+            remove=True,
+        ),
     )
 
 
@@ -422,9 +456,9 @@ def change_input_mode(mode: str) -> tuple[Any, ...]:
     """Switch modes, clear old inputs, and invalidate all session prediction state."""
     is_dataset = mode == MODE_DATASET
     choices = (
-        [("Annotated", "Annotated"), ("Automatic", "Automatic"), ("Manual", "Manual")]
+        [("Annotated timestamps", "Annotated"), ("No timestamps", "Automatic"), ("Manual timestamps", "Manual")]
         if is_dataset
-        else [("Automatic", "Automatic"), ("Manual", "Manual")]
+        else [("No timestamps", "Automatic"), ("Manual timestamps", "Manual")]
     )
     return (
         gr.update(visible=is_dataset),
@@ -665,7 +699,7 @@ def remove_custom_video(model_id: str) -> tuple[Any, ...]:
 
 def reset_lip_reader() -> tuple[Any, ...]:
     """Reset session controls and results while retaining only application defaults."""
-    choices = [("Automatic", "Automatic"), ("Manual", "Manual")]
+    choices = [("No timestamps", "Automatic"), ("Manual timestamps", "Manual")]
     updates = _interval_updates(None, None)
     return (
         MODE_CUSTOM,
@@ -674,8 +708,8 @@ def reset_lip_reader() -> tuple[Any, ...]:
         gr.update(visible=True),
         None,
         None,
-        "E2",
-        model_description("E2"),
+        DEFAULT_MODEL_ID,
+        model_description(DEFAULT_MODEL_ID),
         gr.update(choices=choices, value="Automatic"),
         gr.update(visible=False),
         None,
@@ -708,13 +742,60 @@ def _active_video_path(mode: str, custom_video: object, dataset_video: object) -
 
 def _render_processing(model_id: str) -> str:
     model_name = MODEL_REGISTRY[model_id]["display_name"]
+    real = real_inference_status(MODEL_REGISTRY).get(model_id, {}).get("available", False)
+    heading = "Reading lips" if real else "Preparing illustrative prediction"
+    detail = (
+        "mouth-region extraction (dlib) + PyTorch inference · first run loads the model"
+        if real
+        else "development simulation only"
+    )
     return (
         '<section class="prediction-state processing-prediction" role="status" '
         'aria-live="polite">'
         '<span class="processing-spinner" aria-hidden="true"></span>'
-        "<h3>Preparing illustrative prediction</h3>"
-        f"<p>{html.escape(model_name)} · development simulation only</p>"
+        f"<h3>{heading}</h3>"
+        f"<p>{html.escape(model_name)} · {detail}</p>"
         "</section>"
+    )
+
+
+PROTOCOL_TEXT = {
+    "with_timestamps": "With timestamps: 29 frames (25 fps) centred on the word + true word boundary",
+    "no_timestamps": "No timestamps: every 25 fps frame of the clip + average training word span",
+    "no_timestamps_clip_centre": (
+        "No timestamps, long clip: 29 frames centred on the clip + average-length span centred there "
+        "(not evaluated; set Manual timestamps for a reliable result)"
+    ),
+}
+
+
+def _protocol_html(result: dict[str, Any]) -> str:
+    protocol = str(result.get("protocol", ""))
+    text = PROTOCOL_TEXT.get(protocol, protocol)
+    if not result.get("uses_boundary") and protocol.startswith("no_timestamps"):
+        text = text.replace(" + average training word span", "").replace(
+            " + average-length span centred there", "")
+    if not result.get("uses_boundary") and protocol == "with_timestamps":
+        text = text.replace(" + true word boundary", "")
+    warn = ""
+    if not result.get("protocol_evaluated", True):
+        warn = (
+            '<div class="unavailable-state" role="note" style="margin-top:8px;">'
+            "<strong>Input outside the evaluated setting</strong>"
+            "<span>The models were tested on LRW-AR clips of 1.16–1.28 s (29–32 frames at 25 fps) "
+            "without timestamps, or with a word interval. Mark the word with Manual timestamps.</span></div>"
+        )
+    faces = int(result.get("faces_detected", 0))
+    n_src = int(result.get("n_source_frames", 0))
+    face_note = ""
+    if n_src and faces < n_src:
+        face_note = f" · face found in {faces}/{n_src} frames (others interpolated)"
+    return (
+        '<div class="result-detail"><span>Input protocol</span>'
+        f"<strong>{html.escape(text)}</strong>"
+        f'<span dir="ltr">{int(result.get("frames_used", 0))} frames fed · source '
+        f'{float(result.get("source_fps", 0)):.2f} fps{html.escape(face_note)}</span></div>'
+        f"{warn}"
     )
 
 
@@ -800,7 +881,15 @@ def _render_prediction(result: MockPrediction) -> str:
         '<div class="result-detail"><span>Processing time</span>'
         f'<strong dir="ltr">{result["processing_time_seconds"] * 1000:.2f} ms '
         f"{runtime_note}</strong></div>"
-        "</div>"
+        + ("" if result["simulated"] else _protocol_html(result))
+        + (
+            ""
+            if result["simulated"] or not result.get("checkpoint_run_id")
+            else '<div class="result-detail"><span>Checkpoint</span>'
+            f'<strong dir="ltr">{html.escape(str(result["checkpoint_run_id"]))} · best.pt '
+            f'(epoch {html.escape(str(result.get("checkpoint_epoch")))}, chosen on validation)</strong></div>'
+        )
+        + "</div>"
         f'<div class="top-five-heading"><h3>{top_heading}</h3>'
         "<span>Top-5 probabilities shown</span></div>"
         f'<div class="top-five-list">{"".join(top_rows)}</div>'
@@ -819,7 +908,7 @@ def predict_word(
     timing: dict[str, object] | None,
     video_state: dict[str, object] | None,
 ):
-    """Yield processing and result states for the explicitly enabled mock service."""
+    """Yield processing and result states: real inference when a checkpoint is ready, else the opt-in mock."""
     if not _can_predict(
         mode,
         custom_video,
@@ -836,7 +925,7 @@ def predict_word(
         )
         return
 
-    video_path = _active_video_path(mode, custom_video, dataset_video)
+    video_path = (video_state or {}).get("path") or _active_video_path(mode, custom_video, dataset_video)
     if video_path is None:
         yield (
             empty_prediction_html(),
@@ -894,7 +983,8 @@ def predict_word(
             raise RealInferenceUnavailable(
                 f"Real inference is unavailable for {model_id}: {reasons}."
             )
-    except (RealInferenceUnavailable, MockInferenceUnavailable, VideoValidationError, ValueError) as exc:
+    except (RealInferenceUnavailable, MockInferenceUnavailable, VideoValidationError, ValueError,
+            FileNotFoundError) as exc:
         yield (
             empty_prediction_html(),
             _error_html(str(exc), title="Prediction unavailable"),

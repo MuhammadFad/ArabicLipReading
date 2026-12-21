@@ -83,5 +83,33 @@ MAX_VIDEO_DURATION_SECONDS = 15.0
 CACHE_CLEANUP_INTERVAL_SECONDS = 600
 CACHE_FILE_MAX_AGE_SECONDS = 3600
 
-# Add only approved, locally available examples with the required annotation fields.
-DATASET_EXAMPLES: tuple[dict[str, object], ...] = ()
+# Trained checkpoints listed in app/data/models.json (runs/<run>/best.pt) are used unless this is switched off.
+USE_REGISTRY_CHECKPOINTS = _environment_flag("SHAFAH_USE_RUN_CHECKPOINTS", True)
+# "cpu" / "cuda" to force a device; empty = CUDA when available.
+INFERENCE_DEVICE = os.environ.get("SHAFAH_DEVICE", "").strip().lower()
+if INFERENCE_DEVICE not in {"", "cpu", "cuda"}:
+    raise ValueError("SHAFAH_DEVICE must be cpu, cuda, or empty")
+
+# Dataset demo clips: official VALIDATION clips (never test) listed in app/data/dataset_examples.json, written by
+# `python -m app.tools.make_dataset_examples` from the training index (same word start/end the models trained with).
+# Only clips whose video exists locally are offered.
+DATASET_EXAMPLES_PATH = APP_DIR / "data" / "dataset_examples.json"
+
+
+def _load_dataset_examples() -> tuple[dict[str, object], ...]:
+    import json
+
+    if not DATASET_EXAMPLES_PATH.is_file():
+        return ()
+    examples = json.loads(DATASET_EXAMPLES_PATH.read_text(encoding="utf-8"))
+    out = []
+    for ex in examples:
+        path = Path(str(ex["video_path"])).expanduser()
+        if not path.is_absolute():
+            path = REPOSITORY_DIR / path
+        if path.is_file():
+            out.append(ex)
+    return tuple(out)
+
+
+DATASET_EXAMPLES: tuple[dict[str, object], ...] = _load_dataset_examples()

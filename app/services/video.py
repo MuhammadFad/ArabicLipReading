@@ -489,3 +489,121 @@ def _read_webm_video_track(
         if track_type == 1 and codec_id:
             return _SUPPORTED_WEBM_CODECS.get(codec_id)
     return None
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Normalising custom recordings. Browser webcam recordings (MediaRecorder WebM) have no container duration, a
+# nominal 1000 fps time base and variable frame timing, so neither the player's seek bar nor the 25 fps resampling
+# can rely on them. Such files are re-encoded once to constant-25 fps H.264 MP4 (ffmpeg's fps filter picks frames by
+# timestamp, like src/data/windowing.py). Constant-frame-rate MP4/MOV files (e.g. LRW-AR clips) are left untouched,
+# so dataset-style uploads keep exact training parity.
+# ---------------------------------------------------------------------------------------------------------------
+NORMALIZED_PREFIX = "shafah25fps_"
+
+
+def _ffmpeg_tool(name: str) -> str | None:
+    import shutil
+    import sys
+
+    found = shutil.which(name)
+    if found:
+        return found
+    env_bin = Path(sys.executable).parent / "Library" / "bin" / f"{name}.exe"
+    return str(env_bin) if env_bin.is_file() else None
+
+
+def probe_video_stream(path: str | Path) -> dict[str, object] | None:
+    """ffprobe the first video stream -> {codec, r_frame_rate, avg_frame_rate, duration, format}; None if no ffprobe."""
+    import json
+    import subprocess
+
+    ffprobe = _ffmpeg_tool("ffprobe")
+    if ffprobe is None:
+        return None
+    proc = subprocess.run(
+        [ffprobe, "-v", "error", "-select_streams", "v:0", "-show_entries",
+         "stream=codec_name,r_frame_rate,avg_frame_rate:format=format_name,duration", "-of", "json", str(path)],
+        capture_output=True, text=True, timeout=60,
+    )
+    if proc.returncode != 0:
+        return None
+    data = json.loads(proc.stdout or "{}")
+    streams = data.get("streams") or [{}]
+    fmt = data.get("format") or {}
+
+    def rate(text: object) -> float:
+        try:
+            num, den = str(text).split("/")
+            return float(num) / float(den) if float(den) else 0.0
+        except (ValueError, ZeroDivisionError):
+            return 0.0
+
+    try:
+        duration = float(fmt.get("duration"))
+    except (TypeError, ValueError):
+        duration = float("nan")
+    return {
+        "codec": streams[0].get("codec_name"),
+        "r_frame_rate": rate(streams[0].get("r_frame_rate")),
+        "avg_frame_rate": rate(streams[0].get("avg_frame_rate")),
+        "duration": duration,
+        "format": str(fmt.get("format_name", "")),
+    }
+
+
+def needs_normalization(path: str | Path) -> bool:
+    """True for WebM / variable or implausible frame rate / missing duration; False for clean CFR MP4/MOV."""
+    if Path(path).name.startswith(NORMALIZED_PREFIX):
+        return False
+    info = probe_video_stream(path)
+    if info is None:
+        return Path(path).suffix.lower() not in {".mp4", ".mov", ".m4v"}
+    r, avg, dur = float(info["r_frame_rate"]), float(info["avg_frame_rate"]), float(info["duration"])
+    if "mp4" not in str(info["format"]) and "mov" not in str(info["format"]):
+        return True
+    if not (math.isfinite(dur) and dur > 0):
+        return True
+    if not (5.0 <= avg <= 120.0) or abs(r - avg) > 0.01 * max(avg, 1.0):
+        return True
+    return False
+
+
+def normalize_video_25fps(path: str | Path, out_dir: str | Path | None = None) -> Path:
+    """Re-encode to constant 25 fps H.264 MP4 (video only) next to the source; returns the new path."""
+    import subprocess
+    import tempfile
+
+    ffmpeg = _ffmpeg_tool("ffmpeg")
+    if ffmpeg is None:
+        raise VideoValidationError(
+            "This recording needs converting (webcam/WebM or variable frame rate) but ffmpeg was not found. "
+            "Install ffmpeg or launch the app from the project environment (run_app.bat)."
+        )
+    src = Path(path)
+    target_dir = Path(out_dir) if out_dir else Path(tempfile.mkdtemp(prefix="shafah_norm_"))
+    target_dir.mkdir(parents=True, exist_ok=True)
+    out = target_dir / f"{NORMALIZED_PREFIX}{src.stem}.mp4"
+    proc = subprocess.run(
+        [ffmpeg, "-y", "-loglevel", "error", "-i", str(src), "-vf", "fps=25", "-an", "-c:v", "libx264",
+         "-preset", "veryfast", "-crf", "14", "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(out)],
+        capture_output=True, text=True, timeout=300,
+    )
+    if proc.returncode != 0 or not out.is_file() or out.stat().st_size == 0:
+        msg = (proc.stderr or "").strip().splitlines()
+        raise VideoValidationError("Could not convert the recording: " + (msg[-1] if msg else "ffmpeg failed"))
+    return out
+
+
+def same_video_file(a: str | Path, b: str | Path) -> bool:
+    """True if two paths are the same video, also when Gradio serves a cached copy of the registered file
+    (same file name and size in Gradio's cache folder)."""
+    pa, pb = Path(a).expanduser(), Path(b).expanduser()
+    try:
+        if pa.resolve() == pb.resolve():
+            return True
+        na, nb = pa.name, pb.name
+        if na.startswith("muted_") or nb.startswith("muted_"):  # Gradio's audio-stripped re-encode of the same file
+            return na.removeprefix("muted_") == nb.removeprefix("muted_") and pa.is_file() and pb.is_file()
+        return na == nb and pa.is_file() and pb.is_file() and pa.stat().st_size == pb.stat().st_size
+    except OSError:
+        return False

@@ -73,13 +73,19 @@ The project classifies 100 Arabic words from 29-frame grayscale mouth videos.
 | `app/` | "Shafah" Gradio front end (teammate): Lip Reader / Compare / Research / Vocabulary tabs, preprocessing parity, real-inference hooks | `app/README.md:1-15` |
 | `tests/` | 34 unit tests (boundaries, windowing, losses, options, subset, E1 full, E_Baseline) | `tests/*.py` (34 `def test`) |
 
-**App caveats (MISMATCH with the log's "E3+C4 is the app model", `HYPERPARAMS_LOG.md:509,533,777`):**
-- The app supports only `E_Baseline, E1, E2, E3, E5` (`app/services/inference.py:25`), so there is no E3+C4.
-- Every model has `real_inference_available: false` (`app/data/models.json:8,18,28,38,48`).
-- The results registry is empty (`app/data/research_results.json:14-15`).
-- Without user timing it estimates the word interval from frame-difference motion energy
-  (`app/services/preprocessing.py:135-171`; fallback mean span hard-coded as (0.329, 0.777) s at
-  `app/config.py:37`).
+**App status (updated after C42, `HYPERPARAMS_LOG.md` "App made functional"):**
+- All 8 trained visual models are served from their `runs/<run>/best.pt`. E5b is the default (best val without
+  timestamps), and E3_C4, E5b and E2_C28 are included (`app/data/models.json`, `app/components/lip_reader_callbacks.py:42`).
+- Inputs follow the evaluated protocols (`app/services/preprocessing.py:251`, `plan_model_input`):
+  - manual/annotated timing gives the word-centred window + true boundary;
+  - "No timestamps" gives the full clip + mean train span.
+  - The old motion heuristic is no longer used for inference.
+- Parity was verified on val: crops are bit-identical on 59 clips, and all 8 models agree with the logged val
+  predictions on 12 clips (Δprob ≤ 0.002).
+- Mouth cropping runs in a subprocess because of a torch / dlib OpenMP DLL clash on Windows
+  (`app/services/crop_worker.py`).
+- The results registry is generated from the logged files (`app/tools/import_results.py`).
+- Accuracy on custom (non-LRW-AR) recordings is **UNKNOWN** (never measured).
 
 ---
 
@@ -690,8 +696,9 @@ Val dry-run comparisons (`compare_*_val_dryrun.csv`):
 2. **"No timestamps" still leans on the dataset.**
    - LRW-AR clips are already cut to about 1.2 s around the word (T = 29–32 frames).
    - The average span comes from training annotations, applied as frames 8–18 for every clip (§7.1).
-   - So it means "no per-clip timestamps", not unsegmented video. The app's motion heuristic
-     (`app/services/preprocessing.py:135-171`) was never evaluated.
+   - So it means "no per-clip timestamps", not unsegmented video. The app now uses exactly this protocol; on clips
+     longer than 32 frames it falls back to a clip-centred window and flags that as not evaluated
+     (`app/services/preprocessing.py:251`).
 3. **The comparison with Daou et al. (85.85 %).**
    - Same official split and the same "exactly once" filter (`HYPERPARAMS_LOG.md:17`).
    - But Daou is a different paper's pipeline (2000 epochs). Our 30-epoch reproduction gets 83.88 %.

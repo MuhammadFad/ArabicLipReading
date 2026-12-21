@@ -1,6 +1,7 @@
 """Gradio Blocks entry point for the Shafah research application."""
 import gradio as gr
 
+import app.services.inference  # noqa: F401  (loads torch before cv2/dlib; see that module)
 from app import config
 from app.components.comparison import build_comparison
 from app.components.header import build_header
@@ -34,6 +35,20 @@ def build_app() -> gr.Blocks:
     return demo
 
 
+# The stylesheet is a dark design; Gradio renders its own controls in the browser's light/dark preference, which
+# left light controls with dark-theme text colours (unreadable). Always load the dark theme.
+FORCE_DARK_JS = """
+() => {
+  const url = new URL(window.location.href);
+  if (url.searchParams.get('__theme') !== 'dark') {
+    url.searchParams.set('__theme', 'dark');
+    window.location.replace(url.href);
+  }
+  document.body.classList.add('dark');
+}
+"""
+
+
 def main() -> None:
     """Launch locally without creating a public share link."""
     build_app().launch(
@@ -45,6 +60,7 @@ def main() -> None:
         footer_links=[],
         run_history=False,
         css=config.STYLESHEET_PATH.read_text(encoding="utf-8"),
+        js=FORCE_DARK_JS,
         theme=gr.themes.Base(
             primary_hue="sky",
             secondary_hue="indigo",

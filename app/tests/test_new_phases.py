@@ -72,10 +72,12 @@ class ResearchDashboardTests(unittest.TestCase):
         self.assertGreaterEqual(len(bundle["pilot_d_epochs"]), 40)
         self.assertGreaterEqual(len(bundle["pilot_c_epochs"]), 40)
 
+        # Generated from logged files by app.tools.import_results; never hand-typed.
         manifest = bundle["manifest"]
-        self.assertEqual(manifest.get("full_training_results"), [])
-        self.assertEqual(manifest.get("test_evaluations"), [])
-        self.assertEqual(manifest.get("cross_validation_results"), [])
+        self.assertGreaterEqual(len(manifest.get("full_training_results")), 8)
+        self.assertGreaterEqual(len(manifest.get("test_evaluations")), 16)
+        self.assertEqual(len(manifest.get("cross_validation_results")), 1)
+        self.assertTrue(all(t["forced"] is False for t in manifest["test_evaluations"]))
 
         rows = pilot_d_table_rows(bundle["pilot_d_runs"])
         self.assertEqual(len(rows), len(bundle["pilot_d_runs"]))
@@ -144,8 +146,14 @@ class RealInferenceSafetyTests(unittest.TestCase):
             run_real_inference("missing.mp4", "E4", None, self.models)
 
         status = real_inference_status(self.models)
-        self.assertEqual(set(status), {"E_Baseline", "E1", "E2", "E3", "E5"})
-        self.assertFalse(status["E3"]["available"])
+        self.assertEqual(set(status), set(self.models))
+        # An explicit checkpoint path that does not exist disables the model; nothing falls back.
+        import os
+        from unittest import mock
+
+        with mock.patch.dict(os.environ, {"SHAFAH_CKPT_E3": "missing_checkpoint.pt"}):
+            self.assertIsNone(resolve_checkpoint_path("E3"))
+            self.assertFalse(real_inference_status(self.models)["E3"]["available"])
 
         comp = run_real_comparison("missing.mp4", ["E3", "E4"], {"start_time": 0.1, "end_time": 0.6}, self.models)
         self.assertFalse(comp["simulated"])

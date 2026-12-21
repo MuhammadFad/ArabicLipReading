@@ -138,14 +138,15 @@ def build_lip_reader() -> VideoInputContext:
                     sources=["upload", "webcam"],
                     label="Drop a video here or record with webcam",
                     interactive=True,
-                    height=290,
                     elem_id="custom-video-input",
                 )
                 gr.Markdown(
-                    f"MP4, MOV, or WebM · up to {config.MAX_VIDEO_SIZE_MB} MB and "
-                    f"{config.MAX_VIDEO_DURATION_SECONDS:g} seconds. "
-                    "Audio, if present, is not used by the development mock; "
-                    "the video is not trimmed or modified.",
+                    "**Upload** a file, or press **Webcam** under the box → *Click to Access Webcam* → "
+                    "**Record**, say one word from the vocabulary, then **Stop**. "
+                    f"MP4, MOV or WebM · up to {config.MAX_VIDEO_SIZE_MB} MB and "
+                    f"{config.MAX_VIDEO_DURATION_SECONDS:g} s; about 1–2 s per word works best. "
+                    "Webcam recordings are converted to 25 fps MP4; audio is not used. "
+                    "Player toolbar: ✂ trim the clip · ↺ undo the trim · ✕ remove the video.",
                     elem_classes="input-guidance",
                 )
                 with gr.Row(elem_classes="video-actions"):
@@ -159,16 +160,17 @@ def build_lip_reader() -> VideoInputContext:
             gr.Markdown("### Model", elem_classes="subsection-heading")
             model_selector = gr.Dropdown(
                 choices=model_choices,
-                value="E2",
+                value=callbacks.DEFAULT_MODEL_ID,
                 label="Visual model",
                 interactive=True,
                 elem_id="lip-reader-model",
             )
-            model_summary = gr.Markdown(
-                callbacks.model_description("E2"),
-                elem_id="lip-reader-model-summary",
-                elem_classes="model-summary",
-            )
+            with gr.Accordion("Model details & logged results", open=False, elem_id="model-details"):
+                model_summary = gr.Markdown(
+                    callbacks.model_description(callbacks.DEFAULT_MODEL_ID),
+                    elem_id="lip-reader-model-summary",
+                    elem_classes="model-summary",
+                )
             _any_real_ready = any(
                 s.get("available")
                 for s in callbacks.real_inference_status(callbacks.MODEL_REGISTRY).values()
@@ -198,14 +200,14 @@ def build_lip_reader() -> VideoInputContext:
                 )
 
             with gr.Accordion(
-                "Word timing · set flags while viewing video",
+                "Word timing (optional)",
                 open=True,
                 elem_id="word-timing-accordion",
             ):
                 timing_source = gr.Radio(
                     choices=[
-                        ("Automatic", "Automatic"),
-                        ("Manual", "Manual"),
+                        ("No timestamps", "Automatic"),
+                        ("Manual timestamps", "Manual"),
                     ],
                     value="Automatic",
                     label="Timing source",
@@ -303,6 +305,15 @@ def build_lip_reader() -> VideoInputContext:
                     elem_id="timing-feedback",
                 )
 
+
+        with gr.Column(elem_classes="shafah-panel prediction-panel"):
+            gr.Markdown("### Prediction", elem_classes="panel-heading")
+            gr.Markdown(
+                "1 · Upload a video or record one with the webcam (left).  \n"
+                "2 · Optional: choose **Manual timestamps** and mark the word.  \n"
+                "3 · Press **Predict Word**.",
+                elem_classes="panel-description steps-guide",
+            )
             with gr.Row(elem_classes="primary-actions"):
                 predict_button = gr.Button(
                     "Predict Word",
@@ -316,9 +327,6 @@ def build_lip_reader() -> VideoInputContext:
                     elem_id="reset-lip-reader-button",
                     elem_classes="secondary-action",
                 )
-
-        with gr.Column(elem_classes="shafah-panel prediction-panel"):
-            gr.Markdown("### Prediction", elem_classes="panel-heading")
             prediction_content = gr.HTML(
                 callbacks.empty_prediction_html(),
                 elem_id="prediction-content",
@@ -381,10 +389,12 @@ def build_lip_reader() -> VideoInputContext:
         show_progress="hidden",
     )
 
-    custom_video.input(
+    # `change` (not `input`): Gradio's `input` does not fire for webcam recordings or the built-in trim tool.
+    custom_video.change(
         fn=callbacks.handle_custom_video_change,
         inputs=[custom_video, model_selector],
         outputs=[
+            custom_video,
             video_state,
             duration_state,
             timing_state,
